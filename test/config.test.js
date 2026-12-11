@@ -16,8 +16,9 @@ test("defaults to no private origin grants", () => {
     noSandbox: false,
     agentTakesControl: false,
     allowDirectWebRtcUdp: false,
+    projectProfiles: true,
     extensions: [],
-    idleMinutes: null,
+    idleMinutes: 0,
     maxScopes: null,
   });
   assert.deepEqual(originGrants(config.allowedOrigins), []);
@@ -138,7 +139,16 @@ test("reads extension folders as a list of paths, leaving the folders themselves
 // Agentic fork options.
 test("accepts idleMinutes 0 to never expire a chat's browser", () => {
   assert.equal(parseConfig({ idleMinutes: 0 }).idleMinutes, 0);
-  assert.equal(parseConfig({}).idleMinutes, null);
+  assert.equal(parseConfig({}).idleMinutes, 0);
+});
+
+test("keeps project profiles by default and honors an explicit opt-out", () => {
+  assert.equal(parseConfig({ projectProfiles: false }).projectProfiles, false);
+  assert.equal(parseConfig({ projectProfiles: true }).projectProfiles, true);
+  assert.throws(
+    () => parseConfig({ projectProfiles: "true" }),
+    /projectProfiles must be true or false/,
+  );
 });
 
 test("turns agentTakesControl and allowDirectWebRtcUdp on only with an explicit boolean", () => {

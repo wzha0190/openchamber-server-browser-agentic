@@ -1107,6 +1107,7 @@ test("keeps the same browser after hours idle when idleMs is zero", async () => 
   const { factory, runtimes } = createRuntimeFactory();
   const manager = createBrowserManager({
     createRuntime: factory,
+    maxScopes: 1,
     idleMs: 0,
     now: () => clock,
     setTimer: (callback) => timers.push(callback),
@@ -1119,6 +1120,11 @@ test("keeps the same browser after hours idle when idleMs is zero", async () => 
   clock = 2 * 60 * 60_000;
   timers.shift()?.();
   await manager.surfaceControl("none");
+  const next = context("/repo", "ses_two");
+  await assert.rejects(
+    manager.perform("browser.snapshot", {}, undefined, next),
+    /Close an existing browser/,
+  );
   assert.deepEqual(
     manager.state().scopes.map((scope) => scope.sessionId),
     ["ses_one"],
@@ -1133,5 +1139,7 @@ test("keeps the same browser after hours idle when idleMs is zero", async () => 
   );
   assert.equal(runtimes.get("ses_one"), runtime);
   assert.equal(timers.length, 0, "disabled expiry needs no sweep timer");
+  await manager.closeScope(manager.state().scopes[0].id);
+  await manager.perform("browser.snapshot", {}, undefined, next);
   await manager.close();
 });

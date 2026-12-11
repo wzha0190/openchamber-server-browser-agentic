@@ -34,13 +34,13 @@ OpenChamber keeps no surface session for the extension, so its guard (`userContr
 
 Changed in `package.json`, `panel/index.html`, `src/service.js`, `src/frames/dock-main.tsx`, `src/frames/dock.tsx`, `src/frames/service.ts`, the new `src/frames/viewer.tsx` and `src/frames/viewer-bridge.ts`, and the messages, with tests in `test/viewer.test.js` and `src/frames/frames.test.tsx`.
 
-## idleMinutes 0 and keepRunning
+## Persistent browsing defaults
 
 ```json
-{ "idleMinutes": 0 }
+{ "idleMinutes": 0, "projectProfiles": true }
 ```
 
-Upstream (since `v0.12`) takes `idleMinutes` from 1 to 1440. The fork also accepts `0`, which never expires a chat's browser, so a sign-in survives as long as the service process lives. The manifest declares `service.keepRunning`, so OpenChamber does not stop the unattended provider after ten minutes, which would close every browser. Upstream's `projectProfiles` is the other way to keep sign-ins, across restarts too.
+These are the fork defaults. A browser stays open while idle and cannot be evicted to make room for another chat; the scope limit still applies. `service.keepRunning` keeps the unattended provider up. The upstream `projectProfiles` feature retains sign-ins across restarts, shared by the project's chats, without restoring tabs. Set `projectProfiles: false` for temporary per-chat profiles, or a positive `idleMinutes` for automatic cleanup.
 
 Changed in `src/config.js`, `src/main.js`, `src/browser-manager.js` and `package.json`, with tests.
 

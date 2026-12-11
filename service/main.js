@@ -1117,6 +1117,7 @@ var t = createTranslate({
 		"error.noScope": "No browser scope is available yet",
 		"error.scopeGone": "The selected browser scope no longer exists",
 		"error.scopeLimit": "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
+		"error.preservedScopeLimit": "The browser scope limit ({max}) is reached. Close an existing browser before opening another.",
 		"error.alreadyClosed": "This browser is already closed",
 		"error.forgetFailed": "Could not delete the project's kept sign-ins: {reason}",
 		"error.tapToType": "Tap the page to take control, then type",
@@ -1317,6 +1318,7 @@ var t = createTranslate({
 		"error.noScope": "Todavía no hay ningún navegador disponible",
 		"error.scopeGone": "El navegador elegido ya no existe",
 		"error.scopeLimit": "El límite de navegadores ({max}) está ocupado por chats activos en el último minuto; inténtalo de nuevo en un momento",
+		"error.preservedScopeLimit": "Se alcanzó el límite de navegadores ({max}). Cierra un navegador antes de abrir otro.",
 		"error.alreadyClosed": "Este navegador ya está cerrado",
 		"error.forgetFailed": "No se pudieron borrar las sesiones guardadas del proyecto: {reason}",
 		"error.tapToType": "Toca la página para tomar el control y luego escribe",
@@ -1902,6 +1904,7 @@ var createBrowserManager = ({ createRuntime, maxScopes = DEFAULT_MAX_SCOPES, idl
 		const existing = scopes.get(id);
 		if (existing) return existing;
 		if (scopes.size >= maxScopes) {
+			if (idleMs === 0) throw new PhraseError("error.preservedScopeLimit", { max: maxScopes });
 			const oldest = [...scopes.values()].filter((candidate) => now() - candidate.lastActivityAt >= EVICTABLE_AFTER_MS).reduce((best, candidate) => !best || candidate.lastActivityAt < best.lastActivityAt ? candidate : best, null);
 			if (!oldest) throw new PhraseError("error.scopeLimit", { max: maxScopes });
 			await removeScope(oldest);
@@ -8475,7 +8478,7 @@ var parseConfig = (value) => {
 	if (value.noSandbox !== void 0 && typeof value.noSandbox !== "boolean") throw new Error("config.noSandbox must be true or false");
 	if (value.projectProfiles !== void 0 && typeof value.projectProfiles !== "boolean") throw new Error("config.projectProfiles must be true or false");
 	if (value.extensions !== void 0 && !Array.isArray(value.extensions)) throw new Error("config.extensions must be an array of extension folder paths");
-	const idleMinutes = value.idleMinutes === 0 ? 0 : parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
+	const idleMinutes = value.idleMinutes === void 0 || value.idleMinutes === 0 ? 0 : parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
 	if (value.agentTakesControl !== void 0 && typeof value.agentTakesControl !== "boolean") throw new Error("config.agentTakesControl must be true or false");
 	if (value.allowDirectWebRtcUdp !== void 0 && typeof value.allowDirectWebRtcUdp !== "boolean") throw new Error("config.allowDirectWebRtcUdp must be true or false");
 	const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
@@ -8493,7 +8496,7 @@ var parseConfig = (value) => {
 		noSandbox: value.noSandbox === true,
 		agentTakesControl: value.agentTakesControl === true,
 		allowDirectWebRtcUdp: value.allowDirectWebRtcUdp === true,
-		...value.projectProfiles === true ? { projectProfiles: true } : {},
+		projectProfiles: value.projectProfiles !== false,
 		extensions: Object.freeze((value.extensions ?? []).map((entry) => typeof entry === "string" ? entry.trim() : entry)),
 		idleMinutes,
 		maxScopes
@@ -11246,8 +11249,8 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 				...auth()
 			}),
 			...marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {},
-			...config.idleMinutes != null ? { idleMs: config.idleMinutes * 6e4 } : {},
-			agentTakesControl: config.agentTakesControl === true,
+			idleMs: config.idleMinutes * 6e4,
+			agentTakesControl: config.agentTakesControl,
 			...config.maxScopes ? { maxScopes: config.maxScopes } : {}
 		}),
 		token,

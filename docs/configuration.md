@@ -81,7 +81,7 @@ HTTPS navigations to a blocked address end in Chrome's own `ERR_TUNNEL_CONNECTIO
 
 ## Browser lifetime and count
 
-A chat's browser closes after five minutes unused, and at most four chats have one at a time. To keep sign-ins longer, or to allow more chats, set:
+A chat's browser stays open while idle by default, and at most four chats have one at a time. To enable idle cleanup, or to allow more chats, set:
 
 ```json
 {
@@ -90,8 +90,8 @@ A chat's browser closes after five minutes unused, and at most four chats have o
 }
 ```
 
-- `idleMinutes` is a whole number from 1 to 1440, or `0` in this fork to never expire a chat's browser. The fork also declares `service.keepRunning`, so OpenChamber does not stop the provider after ten unattended minutes and close every browser. OpenChamber stops an unattended browser provider after ten minutes without actions, which closes every browser, so a value above 10 holds only while a panel is open or the agent keeps acting. Closing a browser still removes its profile, cookies, and sign-ins.
-- `maxScopes` is a whole number from 1 to 16. Each browser is a Chrome process of its own, so each one adds Chrome's memory.
+- `idleMinutes` defaults to `0`: no idle expiry and no automatic eviction at the scope limit. A whole number from 1 to 1440 enables idle expiry and allows the oldest idle browser to be evicted at the limit. The extension declares `service.keepRunning`, so the host also leaves the service running while unattended.
+- `maxScopes` is a whole number from 1 to 16 and defaults to four. Even with a shared Chrome per project, open tabs consume memory. With `idleMinutes: 0`, close a browser to free a slot.
 
 ## Agent control
 
@@ -202,11 +202,11 @@ Load only extensions you trust as much as the service itself.
 
 ## Keeping sign-ins per project
 
-By default every chat gets a temporary profile, deleted when its browser closes. A site that turns away visitors who are not signed in, as Reddit does for some cloud servers, then needs a new sign-in in every chat. To keep sign-ins, turn on project profiles:
+Project profiles are on by default in this fork. To use a separate temporary profile for each chat instead, opt out:
 
 ```json
 {
-  "projectProfiles": true
+  "projectProfiles": false
 }
 ```
 

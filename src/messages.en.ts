@@ -213,6 +213,8 @@ export const en = {
   "error.scopeGone": "The selected browser scope no longer exists",
   "error.scopeLimit":
     "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
+  "error.preservedScopeLimit":
+    "The browser scope limit ({max}) is reached. Close an existing browser before opening another.",
   "error.alreadyClosed": "This browser is already closed",
   "error.forgetFailed": "Could not delete the project's kept sign-ins: {reason}",
   "error.tapToType": "Tap the page to take control, then type",

@@ -159,6 +159,7 @@ export const createBrowserManager = ({
       return existing;
     }
     if (scopes.size >= maxScopes) {
+      if (idleMs === 0) throw new PhraseError("error.preservedScopeLimit", { max: maxScopes });
       const oldest = [...scopes.values()]
         .filter((candidate) => now() - candidate.lastActivityAt >= EVICTABLE_AFTER_MS)
         .reduce(

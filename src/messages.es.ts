@@ -218,6 +218,8 @@ export const es: Record<keyof typeof en, string> = {
   "error.scopeGone": "El navegador elegido ya no existe",
   "error.scopeLimit":
     "El límite de navegadores ({max}) está ocupado por chats activos en el último minuto; inténtalo de nuevo en un momento",
+  "error.preservedScopeLimit":
+    "Se alcanzó el límite de navegadores ({max}). Cierra un navegador antes de abrir otro.",
   "error.alreadyClosed": "Este navegador ya está cerrado",
   "error.forgetFailed": "No se pudieron borrar las sesiones guardadas del proyecto: {reason}",
   "error.tapToType": "Toca la página para tomar el control y luego escribe",

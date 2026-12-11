@@ -8,6 +8,7 @@ import { createBasicAuthStore } from "../src/basic-auth.js";
 import { createBrowserManager } from "../src/browser-manager.js";
 import { createBrowserRuntime } from "../src/browser-runtime.js";
 import { createChromeProcess, resolveChromePath } from "../src/chrome-process.js";
+import { parseConfig } from "../src/config.js";
 import {
   createProjectProfiles,
   profileId,
@@ -150,10 +151,12 @@ const startSite = async (context) => {
   return `http://127.0.0.1:${server.address().port}`;
 };
 
-// The service's wiring with projectProfiles on.
-const projectBrowsers = (root, origin) => {
-  const profiles = createProjectProfiles({ root, chromePath, allowedOrigins: [origin] });
+// The service's wiring with the default persistent project profiles.
+const projectBrowsers = async (dataDir, origin) => {
+  const config = parseConfig({ chromePath, allowedOrigins: [origin] });
+  const profiles = await setUpProjectProfiles({ config, dataDir });
   const manager = createBrowserManager({
+    idleMs: config.idleMinutes * 60_000,
     createRuntime: (context) =>
       createBrowserRuntime({
         chromePath,
@@ -194,8 +197,8 @@ test(
   async (context) => {
     const origin = await startSite(context);
     const { main, worktree, other } = projects();
-    const root = path.join(temporaryFolder("server-browser-data-"), "profiles");
-    let { profiles, manager } = projectBrowsers(root, origin);
+    const dataDir = temporaryFolder("server-browser-data-");
+    let { profiles, manager } = await projectBrowsers(dataDir, origin);
     context.onTestFinished(() => manager.close());
 
     // Given a sign-in in one chat of the project.
@@ -213,7 +216,7 @@ test(
       tabIds(first).some((id) => tabIds(second).includes(id)),
       false,
     );
-    const profile = path.join(root, profileId(main));
+    const profile = path.join(dataDir, "profiles", profileId(main));
     assertOwnerOnly(profile);
 
     // Closing one chat closes its tabs and leaves the other's.
@@ -238,7 +241,7 @@ test(
     // After the service restarts, stopping the project's Chrome first as the service does, the project's next chat is still signed in.
     await profiles.close();
     await manager.close();
-    ({ profiles, manager } = projectBrowsers(root, origin));
+    ({ profiles, manager } = await projectBrowsers(dataDir, origin));
     assert.equal(
       await whoAmI(manager, origin, chat(main, "ses_after_restart")),
       "account=ada; visit=1",
@@ -270,8 +273,8 @@ test("does not keep a sign-in with projectProfiles off", needsChrome, async (con
 test("forgets a project's kept profile from Work Status", needsChrome, async (context) => {
   const origin = await startSite(context);
   const { main, other } = projects();
-  const root = path.join(temporaryFolder("server-browser-data-"), "profiles");
-  const { profiles, manager } = projectBrowsers(root, origin);
+  const dataDir = temporaryFolder("server-browser-data-");
+  const { profiles, manager } = await projectBrowsers(dataDir, origin);
   context.onTestFinished(() => manager.close());
   const status = createStatusSection({ runtime: manager, profiles, readMemory: async () => null });
 
@@ -302,7 +305,7 @@ test("forgets a project's kept profile from Work Status", needsChrome, async (co
   await status.act(`forget-${profileId(main)}`);
   assert.equal(scopeOf(manager, first), undefined);
   assert.equal(running(pid), false);
-  assert.equal(fs.existsSync(path.join(root, profileId(main))), false);
+  assert.equal(fs.existsSync(path.join(dataDir, "profiles", profileId(main))), false);
   assert.ok(scopeOf(manager, chat(other, "ses_other")));
   assert.equal(
     (await status.view(main, "en")).rows.some((row) => row.id === "kept-profile"),
@@ -407,8 +410,8 @@ test(
   async (context) => {
     const origin = await startSite(context);
     const { main } = projects();
-    const root = path.join(temporaryFolder("server-browser-data-"), "profiles");
-    const { profiles, manager } = projectBrowsers(root, origin);
+    const dataDir = temporaryFolder("server-browser-data-");
+    const { profiles, manager } = await projectBrowsers(dataDir, origin);
     context.onTestFinished(() => manager.close());
     const first = chat(main, "ses_first");
     await signIn(manager, origin, first);
@@ -475,8 +478,8 @@ test(
     await new Promise((resolve) => forbidden.listen(0, "127.0.0.1", resolve));
     context.onTestFinished(() => new Promise((resolve) => forbidden.close(resolve)));
     const { main } = projects();
-    const root = path.join(temporaryFolder("server-browser-data-"), "profiles");
-    const { manager } = projectBrowsers(root, origin);
+    const dataDir = temporaryFolder("server-browser-data-");
+    const { manager } = await projectBrowsers(dataDir, origin);
     context.onTestFinished(() => manager.close());
 
     const first = chat(main, "ses_first");

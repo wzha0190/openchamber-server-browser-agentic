@@ -94,7 +94,7 @@ const parseAllowedDomain = (value, index) => {
   return Object.freeze({ domain, ports: parsePorts(value.ports, label) });
 };
 
-// A day keeps a forgotten browser from holding its Chrome indefinitely.
+// Upper bound when automatic expiry is enabled.
 const MAX_IDLE_MINUTES = 24 * 60;
 // Each scope is a whole Chrome process.
 const MAX_SCOPES = 16;
@@ -145,7 +145,7 @@ export const parseConfig = (value) => {
   }
   // Agentic fork: 0 never expires a chat's browser on idle.
   const idleMinutes =
-    value.idleMinutes === 0
+    value.idleMinutes === undefined || value.idleMinutes === 0
       ? 0
       : parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
   if (value.agentTakesControl !== undefined && typeof value.agentTakesControl !== "boolean") {
@@ -173,8 +173,7 @@ export const parseConfig = (value) => {
     noSandbox: value.noSandbox === true,
     agentTakesControl: value.agentTakesControl === true,
     allowDirectWebRtcUdp: value.allowDirectWebRtcUdp === true,
-    // Present only when on, so the default configuration is exactly the one before the option.
-    ...(value.projectProfiles === true ? { projectProfiles: true } : {}),
+    projectProfiles: value.projectProfiles !== false,
     extensions: Object.freeze(
       (value.extensions ?? []).map((entry) => (typeof entry === "string" ? entry.trim() : entry)),
     ),

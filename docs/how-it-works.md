@@ -44,13 +44,13 @@ The provider implements `browser.open`, `snapshot`, `click`, `type`, `select`, `
 
 Each authoritative `{ directory, sessionId }` pair gets its own Chrome process and temporary profile, with its own cookies, storage, form state, and history, unless [project profiles](#project-profiles) are on. Calls missing either field fail closed instead of reusing another chat's browser.
 
-- **At most four scopes,** or `maxScopes` from [Configuration](configuration.md). At the limit, the scope unused for longest makes room once it has been idle for a minute. If every scope was active in the last minute, the new chat's action fails with an explanation.
-- **Idle expiry.** A scope closes after five minutes without agent actions, dock commands, input, or a viewer showing it, or after `idleMinutes` from [Configuration](configuration.md); `0` never expires it. That removes its profile and sign-ins.
+- **At most four scopes,** or `maxScopes` from [Configuration](configuration.md). At the limit, close an existing browser before opening another. If you set a positive idle timeout, the scope unused for longest can make room once it has been idle for a minute.
+- **Idle expiry.** With the default `idleMinutes: 0`, scopes do not expire. A positive timeout counts time without agent actions, dock commands, input, or a viewer showing the browser.
 - **Archived and deleted chats.** Archiving or deleting a chat closes its browser at once. OpenChamber sends only those two events, with no chat content.
 - **Crashes.** If Chrome exits unexpectedly, the dock says so and the chat's next action starts a new browser.
-- **Stopping.** Stopping or restarting the service stops every Chrome first and then removes its profiles, within the five seconds OpenChamber waits before killing the service. OpenChamber stops an unattended browser provider after ten minutes without actions; an open panel keeps it running, and so does this fork's `service.keepRunning`.
+- **Stopping.** Stopping or restarting the service stops every Chrome and removes temporary profiles. Kept project profiles remain on disk. This fork uses `service.keepRunning` to stay up while unattended.
 - **Windows.** There OpenChamber's stop ends the service at once, before it can remove the profiles. Chrome exits with it, and the next start of the service removes the profiles left behind: each one older than a minute that no running Chrome holds. A younger one stays, since another service instance may have just created it.
-- **Nothing persists.** There is no session restore or persistent profile. State survives a live handoff, not idle expiry or a restart. [Project profiles](#project-profiles), off by default, change that.
+- **Restarts.** [Project profiles](#project-profiles) keep cookies and site storage. Open tabs and live connections are not restored.
 
 The first scope becomes visible automatically, and when the visible scope closes, expires, or crashes, the one used most recently takes its place. After that, the dock follows the chat you open in OpenChamber when that chat has a browser, and its session picker, shown once there are two or more, picks any live scope. Agent work in another chat continues in that chat's browser without moving the viewer.
 
@@ -156,7 +156,7 @@ How it behaves:
   - On Linux it reads each process's proportional size from `/proc`, which needs kernel 4.14 or newer.
   - On Windows it reads each process's private bytes, the commit size Task Manager shows, with one `Win32_Process` query through `powershell`. That also takes about half a second.
   - Elsewhere the Chrome line is left out.
-- **Lifetimes.** Reading the section never keeps a browser alive: browsers still close after five minutes unused, or after `idleMinutes`. A read does start the service process when it is not running, without starting Chrome, and that process stays up while Work Status is on screen.
+- **Lifetimes.** Reading the section does not reset a browser's idle timer if you enabled one. It starts the service if needed, without starting Chrome.
 
 ## Sidebar marks
 

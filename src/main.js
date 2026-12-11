@@ -71,9 +71,8 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
             })
         : () => createBrowserRuntime({ ...config, devServers, ...auth() }),
       ...(marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {}),
-      // Agentic fork: idleMinutes 0 never expires a scope, so test for null, not falsy.
-      ...(config.idleMinutes != null ? { idleMs: config.idleMinutes * 60_000 } : {}),
-      agentTakesControl: config.agentTakesControl === true,
+      idleMs: config.idleMinutes * 60_000,
+      agentTakesControl: config.agentTakesControl,
       ...(config.maxScopes ? { maxScopes: config.maxScopes } : {}),
     });
   const service = createService({
