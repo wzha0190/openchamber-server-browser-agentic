@@ -1,0 +1,4 @@
+# Shared word for word with the maintainer's other extensions, which get any change made here too.
+# skills/ is pnpm's: links into node_modules to the agent skills the stack's
+# packages ship (skills in pnpm-workspace.yaml), and its own .gitignore of them.
+/skills/

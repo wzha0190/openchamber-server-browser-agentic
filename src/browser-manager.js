@@ -1,5 +1,7 @@
-import { InspectorError } from './inspector.js';
-import { cssSize } from './viewports.js';
+import { InspectorError } from "./inspector.js";
+import { t } from "./messages.ts";
+import { PhraseError } from "./phrase.js";
+import { cssSize } from "./viewports.js";
 
 const DEFAULT_MAX_SCOPES = 4;
 const DEFAULT_IDLE_MS = 5 * 60_000;
@@ -9,13 +11,19 @@ const EVICTABLE_AFTER_MS = 60_000;
 
 const scopeId = ({ directory, sessionId }) => JSON.stringify([directory, sessionId]);
 
-const knownScope = (context) => (
-  context
-  && typeof context.directory === 'string'
-  && context.directory.length > 0
-  && typeof context.sessionId === 'string'
-  && context.sessionId.length > 0
-);
+const knownScope = (context) =>
+  context &&
+  typeof context.directory === "string" &&
+  context.directory.length > 0 &&
+  typeof context.sessionId === "string" &&
+  context.sessionId.length > 0;
+
+// The page runs no script while its dialog is open, so a request that needs
+// it would outlive OpenChamber's request timeout, which restarts the service.
+const requireNoDialog = (entry, error = new PhraseError("error.dialogOpen")) => {
+  if (entry.runtime.dialog) throw error;
+  return entry;
+};
 
 export const createBrowserManager = ({
   createRuntime,
@@ -25,13 +33,17 @@ export const createBrowserManager = ({
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  // Called with the chats that have a browser whenever one opens or closes.
+  onSessionsChanged = () => {},
 }) => {
-  if (typeof createRuntime !== 'function') throw new Error('createBrowserManager requires a runtime factory');
-  if (!Number.isInteger(maxScopes) || maxScopes < 1) throw new Error('maxScopes must be a positive integer');
+  if (typeof createRuntime !== "function")
+    throw new Error("createBrowserManager requires a runtime factory");
+  if (!Number.isInteger(maxScopes) || maxScopes < 1)
+    throw new Error("maxScopes must be a positive integer");
 
   const scopes = new Map();
   let selectedScopeId = null;
-  let controller = 'none';
+  let controller = "none";
   // The viewer holding control, from the host's control notices and its input.
   let controllingViewer = null;
   let operationQueue = Promise.resolve();
@@ -65,7 +77,7 @@ export const createBrowserManager = ({
     if (entry) entry.lastActivityAt = now();
   };
 
-  const selected = () => selectedScopeId ? scopes.get(selectedScopeId) ?? null : null;
+  const selected = () => (selectedScopeId ? (scopes.get(selectedScopeId) ?? null) : null);
 
   // Viewers act on the picture they last drew, named by our frame sequence. A
   // view is the visible scope, its active tab, and whether its DevTools show;
@@ -75,7 +87,11 @@ export const createBrowserManager = ({
   const observeView = () => {
     const entry = selected();
     const key = entry
-      ? JSON.stringify([entry.id, entry.runtime.tabs?.find((tab) => tab.active)?.id ?? null, entry.runtime.devtoolsOpen === true])
+      ? JSON.stringify([
+          entry.id,
+          entry.runtime.tabs?.find((tab) => tab.active)?.id ?? null,
+          entry.runtime.devtoolsOpen === true,
+        ])
       : null;
     if (key !== view.key) view = { key, firstSequence: frameSequence + 1 };
   };
@@ -88,7 +104,7 @@ export const createBrowserManager = ({
   const finishSelectionWaiter = (waiter, error = null) => {
     if (!selectionWaiters.delete(waiter)) return;
     clearTimeout(waiter.timer);
-    waiter.signal?.removeEventListener('abort', waiter.onAbort);
+    waiter.signal?.removeEventListener("abort", waiter.onAbort);
     if (error) waiter.reject(error);
     else waiter.resolve(null);
   };
@@ -102,8 +118,12 @@ export const createBrowserManager = ({
     for (const waiter of selectionWaiters) finishSelectionWaiter(waiter);
   };
 
+  const reportSessions = () =>
+    onSessionsChanged(Array.from(scopes.values(), (entry) => entry.sessionId));
+
   const removeScope = (entry) => {
     scopes.delete(entry.id);
+    reportSessions();
     if (selectedScopeId === entry.id) {
       for (const pending of frameControllers) pending.abort();
       selectedScopeId = null;
@@ -117,7 +137,11 @@ export const createBrowserManager = ({
   // of an empty panel. A failed resize leaves it at its last size.
   const selectLatest = () => {
     if (selectedScopeId) return null;
-    const latest = [...scopes.values()].reduce((best, candidate) => (!best || candidate.lastActivityAt > best.lastActivityAt ? candidate : best), null);
+    const latest = [...scopes.values()].reduce(
+      (best, candidate) =>
+        !best || candidate.lastActivityAt > best.lastActivityAt ? candidate : best,
+      null,
+    );
     if (!latest) return null;
     select(latest);
     return surfaceSize ? latest.runtime.surfaceResize(surfaceSize).catch(() => {}) : null;
@@ -125,7 +149,9 @@ export const createBrowserManager = ({
 
   const ensureScope = async (context) => {
     if (!knownScope(context)) {
-      throw new Error('Browser actions require both project and chat context; this host did not provide them');
+      throw new Error(
+        "Browser actions require both project and chat context; this host did not provide them",
+      );
     }
     const id = scopeId(context);
     const existing = scopes.get(id);
@@ -135,13 +161,17 @@ export const createBrowserManager = ({
     if (scopes.size >= maxScopes) {
       const oldest = [...scopes.values()]
         .filter((candidate) => now() - candidate.lastActivityAt >= EVICTABLE_AFTER_MS)
-        .reduce((best, candidate) => (!best || candidate.lastActivityAt < best.lastActivityAt ? candidate : best), null);
+        .reduce(
+          (best, candidate) =>
+            !best || candidate.lastActivityAt < best.lastActivityAt ? candidate : best,
+          null,
+        );
       if (!oldest) {
-        throw new Error(`The browser scope limit (${maxScopes}) is in use by chats active in the last minute; try again shortly`);
+        throw new PhraseError("error.scopeLimit", { max: maxScopes });
       }
       await removeScope(oldest);
       // Shutdown may have begun meanwhile, and it closes only the scopes it saw.
-      if (closed) throw new Error('Browser manager is closed');
+      if (closed) throw new Error("Browser manager is closed");
     }
     const entry = {
       id,
@@ -149,19 +179,24 @@ export const createBrowserManager = ({
       sessionId: context.sessionId,
       runtime: createRuntime(context),
       lastActivityAt: now(),
+      // Times the user handed this browser back; the handback wait compares them.
+      handbacks: 0,
     };
     scopes.set(id, entry);
+    reportSessions();
     if (notice && scopeId(notice) === id) notice = null;
-    entry.runtime.onDead(() => enqueue(async () => {
-      if (scopes.get(id) !== entry) return;
-      notice = {
-        directory: entry.directory,
-        sessionId: entry.sessionId,
-        message: 'Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.',
-      };
-      await removeScope(entry);
-      await selectLatest();
-    }).catch(() => {}));
+    entry.runtime.onDead(() =>
+      enqueue(async () => {
+        if (scopes.get(id) !== entry) return;
+        notice = {
+          directory: entry.directory,
+          sessionId: entry.sessionId,
+          key: "notice.chromeStopped",
+        };
+        await removeScope(entry);
+        await selectLatest();
+      }).catch(() => {}),
+    );
     // A tab switch changes what the dock commands act on, like a scope switch.
     entry.runtime.onTabsChanged(() => {
       if (selectedScopeId === entry.id) viewGeneration += 1;
@@ -176,13 +211,13 @@ export const createBrowserManager = ({
 
   const requireSelected = () => {
     const entry = selected();
-    if (!entry) throw new Error('No browser scope is available yet');
+    if (!entry) throw new PhraseError("error.noScope");
     return entry;
   };
 
   const requireInspectable = () => {
     const entry = selected();
-    if (!entry) throw new InspectorError('UNAVAILABLE');
+    if (!entry) throw new InspectorError("UNAVAILABLE");
     touch(entry);
     return entry;
   };
@@ -190,38 +225,47 @@ export const createBrowserManager = ({
   // Dock commands run while nobody holds the picture, or for the viewer that
   // does, and never for a toolbar that acted on a picture of an earlier view.
   const requireDockAccess = ({ viewer = null, frameSeq = null } = {}) => {
-    if (controller !== 'none' && !(controller === 'user' && viewer !== null && viewer === controllingViewer)) {
-      throw new Error('Dock controls are available only while the shared surface is idle or to the viewer in control');
+    if (
+      controller !== "none" &&
+      !(controller === "user" && viewer !== null && viewer === controllingViewer)
+    ) {
+      throw new PhraseError("error.dockLocked");
     }
-    if (shownEarlierView(frameSeq)) throw new Error('The browser view changed before the dock command ran');
+    if (shownEarlierView(frameSeq)) throw new PhraseError("error.viewChanged");
   };
 
   const requireGeneration = (expectedGeneration) => {
     if (expectedGeneration !== viewGeneration) {
-      throw new Error('The browser view changed before the dock command ran');
+      throw new PhraseError("error.viewChanged");
     }
   };
 
-  const dockCommand = (name, parameters, expectedGeneration, access) => enqueue(async () => {
-    requireDockAccess(access);
-    requireGeneration(expectedGeneration);
-    const entry = requireSelected();
-    touch(entry);
-    await entry.runtime.command(name, parameters);
-  });
+  const dockCommand = (name, parameters, expectedGeneration, access) =>
+    enqueue(async () => {
+      requireDockAccess(access);
+      requireGeneration(expectedGeneration);
+      const entry = requireSelected();
+      touch(entry);
+      await entry.runtime.command(name, parameters);
+    });
 
   let sweepTimer = null;
-  const sweepIdleScopes = () => enqueue(async () => {
-    const cutoff = now() - idleMs;
-    await Promise.all([...scopes.values()].filter((entry) => entry.lastActivityAt <= cutoff).map(removeScope));
-    await selectLatest();
-  });
+  const sweepIdleScopes = () =>
+    enqueue(async () => {
+      const cutoff = now() - idleMs;
+      await Promise.all(
+        [...scopes.values()].filter((entry) => entry.lastActivityAt <= cutoff).map(removeScope),
+      );
+      await selectLatest();
+    });
   const scheduleSweep = () => {
     // Zero disables idle expiry; it isn't an immediate expiry interval.
     if (closed || idleMs === 0) return;
     sweepTimer = setTimer(() => {
       sweepTimer = null;
-      void sweepIdleScopes().catch(() => {}).finally(scheduleSweep);
+      void sweepIdleScopes()
+        .catch(() => {})
+        .finally(scheduleSweep);
     }, IDLE_SWEEP_INTERVAL_MS);
     sweepTimer?.unref?.();
   };
@@ -233,11 +277,13 @@ export const createBrowserManager = ({
     },
     perform(action, parameters, signal, context) {
       return enqueue(async () => {
-        if (closed) throw new Error('Browser manager is closed');
+        if (closed) throw new Error("Browser manager is closed");
         // With config.agentTakesControl, a viewer holding the picture never blocks
         // the agent: the action runs and the picture keeps updating under them.
-        if (controller === 'user' && !agentTakesControl) {
-          throw new Error('The user controls the browser. Wait for them to hand control back.');
+        if (controller === "user" && !agentTakesControl) {
+          throw new Error(
+            'The user controls the browser. Wait for them to hand control back: the openchamber tool\'s wait.start with source "server-browser/handback" wakes this chat when they do.',
+          );
         }
         const entry = await ensureScope(context);
         touch(entry);
@@ -248,35 +294,45 @@ export const createBrowserManager = ({
         }
       });
     },
-    state({ viewer = null } = {}, { problems = false } = {}) {
+    state({ viewer = null } = {}, { problems = false, locale = "en" } = {}) {
       return {
         controller,
         // Whether the viewer asking holds control, so its dock can act.
-        viewerInControl: controller === 'user' && viewer !== null && viewer === controllingViewer,
+        viewerInControl: controller === "user" && viewer !== null && viewer === controllingViewer,
         selectedScopeId,
         generation: viewGeneration,
-        notice: notice ? { ...notice } : null,
+        notice: notice
+          ? {
+              directory: notice.directory,
+              sessionId: notice.sessionId,
+              message: t(notice.key, {}, locale),
+            }
+          : null,
         copy: selected()?.runtime.copyRequest ?? null,
         // The visible tab's errors and warnings, only for a dock whose console is open.
-        ...(problems ? { consoleProblems: selected()?.runtime.consoleProblems?.() ?? [] } : {}),
+        ...(problems
+          ? { consoleProblems: selected()?.runtime.consoleProblems?.(undefined, locale) ?? [] }
+          : {}),
         scopes: Array.from(scopes.values(), (entry) => ({
           id: entry.id,
           directory: entry.directory,
           sessionId: entry.sessionId,
           selected: entry.id === selectedScopeId,
-          url: entry.runtime.url ?? 'about:blank',
-          title: entry.runtime.title ?? '',
+          url: entry.runtime.url ?? "about:blank",
+          title: entry.runtime.title ?? "",
           isLoading: entry.runtime.isLoading === true,
           canGoBack: entry.runtime.canGoBack === true,
           canGoForward: entry.runtime.canGoForward === true,
           nativeSelectCompatibility: entry.runtime.nativeSelectCompatibility === true,
-          nativeSelectCompatibilityError: entry.runtime.nativeSelectCompatibilityError ?? '',
+          nativeSelectCompatibilityError: entry.runtime.nativeSelectCompatibilityError ?? "",
           devtools: entry.runtime.devtoolsOpen === true,
           tabs: entry.runtime.tabs ?? [],
           viewport: entry.runtime.viewportState ?? null,
           problems: entry.runtime.problemCounts ?? { errors: 0, warnings: 0 },
           agentActive: entry.runtime.agentActive === true,
           chromePid: entry.runtime.chromePid ?? null,
+          handbacks: entry.handbacks,
+          dialog: entry.runtime.dialog ?? null,
         })),
       };
     },
@@ -284,14 +340,14 @@ export const createBrowserManager = ({
     // an agent action: closing Chrome ends that action instead of waiting for it.
     closeScope(id) {
       const entry = scopes.get(id);
-      if (!entry) return Promise.reject(new Error('This browser is already closed'));
+      if (!entry) return Promise.reject(new PhraseError("error.alreadyClosed"));
       return Promise.all([removeScope(entry), selectLatest()]);
     },
     // A viewer opens the browser of the chat it is looking at, before any agent
     // action. The dock reports that chat; the host does not attest it per request.
     openScope(context, expectedGeneration, access) {
       return enqueue(async () => {
-        if (closed) throw new Error('Browser manager is closed');
+        if (closed) throw new Error("Browser manager is closed");
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
         const entry = await ensureScope(context);
@@ -308,7 +364,7 @@ export const createBrowserManager = ({
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
         const entry = scopes.get(id);
-        if (!entry) throw new Error('The selected browser scope no longer exists');
+        if (!entry) throw new PhraseError("error.scopeGone");
         if (surfaceSize) await entry.runtime.surfaceResize(surfaceSize);
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
@@ -318,32 +374,32 @@ export const createBrowserManager = ({
       });
     },
     navigate(url, expectedGeneration, access) {
-      return dockCommand('navigate', { url }, expectedGeneration, access);
+      return dockCommand("navigate", { url }, expectedGeneration, access);
     },
     reload(expectedGeneration, access) {
-      return dockCommand('reload', {}, expectedGeneration, access);
+      return dockCommand("reload", {}, expectedGeneration, access);
     },
     back(expectedGeneration, access) {
-      return dockCommand('back', {}, expectedGeneration, access);
+      return dockCommand("back", {}, expectedGeneration, access);
     },
     forward(expectedGeneration, access) {
-      return dockCommand('forward', {}, expectedGeneration, access);
+      return dockCommand("forward", {}, expectedGeneration, access);
     },
     stop(expectedGeneration, access) {
-      return dockCommand('stop', {}, expectedGeneration, access);
+      return dockCommand("stop", {}, expectedGeneration, access);
     },
     newTab(expectedGeneration, access) {
-      return dockCommand('tab-new', {}, expectedGeneration, access);
+      return dockCommand("tab-new", {}, expectedGeneration, access);
     },
     selectTab(tabId, expectedGeneration, access) {
-      return dockCommand('tab-select', { tabId }, expectedGeneration, access);
+      return dockCommand("tab-select", { tabId }, expectedGeneration, access);
     },
     closeTab(tabId, expectedGeneration, access) {
-      return dockCommand('tab-close', { tabId }, expectedGeneration, access);
+      return dockCommand("tab-close", { tabId }, expectedGeneration, access);
     },
     setDevTools(open, expectedGeneration, access) {
-      const colorScheme = viewerTheme ? (viewerTheme.dark ? 'dark' : 'light') : null;
-      return dockCommand('devtools', { open, colorScheme }, expectedGeneration, access);
+      const colorScheme = viewerTheme ? (viewerTheme.dark ? "dark" : "light") : null;
+      return dockCommand("devtools", { open, colorScheme }, expectedGeneration, access);
     },
     setViewport({ mode, width, height, mobile }, expectedGeneration, access) {
       return enqueue(async () => {
@@ -351,8 +407,15 @@ export const createBrowserManager = ({
         requireGeneration(expectedGeneration);
         const entry = requireSelected();
         touch(entry);
-        await entry.runtime.configureViewport({ mode, source: 'viewer', width, height, mobile });
+        await entry.runtime.configureViewport({ mode, source: "viewer", width, height, mobile });
       });
+    },
+    answerDialog(accept, promptText, expectedGeneration, access) {
+      requireDockAccess(access);
+      requireGeneration(expectedGeneration);
+      const entry = requireSelected();
+      touch(entry);
+      return entry.runtime.answerDialog(accept, promptText);
     },
     setViewerTheme(theme) {
       viewerTheme = theme;
@@ -372,7 +435,7 @@ export const createBrowserManager = ({
       return enqueue(async () => {
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
-        const entry = requireSelected();
+        const entry = requireNoDialog(requireSelected());
         touch(entry);
         const previous = entry.runtime.nativeSelectCompatibility === true;
         await entry.runtime.setNativeSelectCompatibility(enabled);
@@ -393,13 +456,14 @@ export const createBrowserManager = ({
         if (wait === 0) return null;
         return new Promise((resolve, reject) => {
           const waiter = { signal, resolve, reject, timer: null, onAbort: null };
-          waiter.onAbort = () => finishSelectionWaiter(
-            waiter,
-            signal.reason ?? new DOMException('Frame request cancelled', 'AbortError'),
-          );
+          waiter.onAbort = () =>
+            finishSelectionWaiter(
+              waiter,
+              signal.reason ?? new DOMException("Frame request cancelled", "AbortError"),
+            );
           waiter.timer = setTimeout(() => finishSelectionWaiter(waiter), wait);
           waiter.timer.unref?.();
-          signal?.addEventListener('abort', waiter.onAbort, { once: true });
+          signal?.addEventListener("abort", waiter.onAbort, { once: true });
           selectionWaiters.add(waiter);
           if (signal?.aborted) waiter.onAbort();
         });
@@ -441,15 +505,16 @@ export const createBrowserManager = ({
       return wrapped;
     },
     surfaceInput(events, { viewer = null, frameSeq = null } = {}) {
-      controller = 'user';
+      controller = "user";
       // The host sends input only from the viewer in control, ahead of its control notice.
       if (viewer) controllingViewer = viewer;
       return enqueue(async () => {
         const entry = requireSelected();
-        if (shownEarlierView(frameSeq)) throw new Error('The browser view changed before this input arrived');
+        if (shownEarlierView(frameSeq))
+          throw new Error("The browser view changed before this input arrived");
         touch(entry);
         const { runtime } = entry;
-        await runtime.surfaceControl('user');
+        await runtime.surfaceControl("user");
         return runtime.surfaceInput(events, viewerTheme);
       });
     },
@@ -458,8 +523,8 @@ export const createBrowserManager = ({
     // viewer holding control types; the tap that focused a field took it.
     typeText(events, expectedGeneration, access = {}) {
       return enqueue(async () => {
-        if (controller !== 'user' || !access.viewer || access.viewer !== controllingViewer) {
-          throw new Error('Tap the page to take control, then type');
+        if (controller !== "user" || !access.viewer || access.viewer !== controllingViewer) {
+          throw new PhraseError("error.tapToType");
         }
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
@@ -470,8 +535,12 @@ export const createBrowserManager = ({
     },
     surfaceControl(nextController, viewer = null) {
       return enqueue(() => {
+        if (controller === "user" && nextController !== "user") {
+          const entry = selected();
+          if (entry) entry.handbacks += 1;
+        }
         controller = nextController;
-        controllingViewer = nextController === 'user' ? viewer ?? controllingViewer : null;
+        controllingViewer = nextController === "user" ? (viewer ?? controllingViewer) : null;
         return selected()?.runtime.surfaceControl(nextController);
       });
     },
@@ -486,7 +555,10 @@ export const createBrowserManager = ({
     // operation queue so polling never waits behind an agent action; a new
     // selection answers CAPTURE_GONE and the page starts a fresh capture.
     inspectorStart() {
-      return requireInspectable().runtime.inspectorStart();
+      return requireNoDialog(
+        requireInspectable(),
+        new InspectorError("DIALOG_OPEN"),
+      ).runtime.inspectorStart();
     },
     inspectorEvents(captureId, after) {
       return requireInspectable().runtime.inspector.events(captureId, after);
@@ -498,15 +570,19 @@ export const createBrowserManager = ({
       selected()?.runtime.inspector.stop(captureId);
     },
     inspectorEvaluate(captureId, expression) {
-      const entry = requireInspectable();
-      if (controller === 'agent') throw new InspectorError('AGENT_ACTIVE');
+      const entry = requireNoDialog(requireInspectable(), new InspectorError("DIALOG_OPEN"));
+      if (controller === "agent") throw new InspectorError("AGENT_ACTIVE");
       return entry.runtime.inspector.evaluate(captureId, expression);
     },
     inspectorRequest(captureId, entryId, includeBody) {
       return requireInspectable().runtime.inspector.request(captureId, entryId, includeBody);
     },
     surfaceClipboard() {
-      return enqueue(() => requireSelected().runtime.surfaceClipboard());
+      // Nothing to copy while a dialog stops the page; the viewer's clipboard stays.
+      return enqueue(() => {
+        const { runtime } = requireSelected();
+        return runtime.dialog ? null : runtime.surfaceClipboard();
+      });
     },
     close() {
       if (closed) return operationQueue;
@@ -518,7 +594,9 @@ export const createBrowserManager = ({
       // Not behind queued work: a closing runtime stops its Chrome and fails
       // what is still waiting on it, and the host kills the service a few
       // seconds after asking it to stop.
-      const closing = Promise.allSettled(Array.from(scopes.values(), (entry) => entry.runtime.close()));
+      const closing = Promise.allSettled(
+        Array.from(scopes.values(), (entry) => entry.runtime.close()),
+      );
       return enqueue(async () => {
         await closing;
         scopes.clear();

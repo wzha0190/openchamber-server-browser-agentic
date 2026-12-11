@@ -89,6 +89,20 @@ const HELPERS = `
     var text = (element.innerText || element.textContent || '').replace(/\\s+/g, ' ').trim();
     return text || String(element.getAttribute('value') || '').trim();
   };
+  // The service clicks with real input where an element shows, so it waits
+  // for the element to stop moving. A hidden tab paints no frames; the timer
+  // stands in for them.
+  var stopsMoving = async function (element) {
+    var box = function () { var r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); };
+    var previous = box();
+    for (var attempt = 0; attempt < 10; attempt += 1) {
+      await new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); setTimeout(resolve, 50); });
+      var current = box();
+      if (current === previous) return true;
+      previous = current;
+    }
+    return false;
+  };
   var findByText = function (needle) {
     var wanted = String(needle).replace(/\\s+/g, ' ').trim().toLowerCase();
     var nodes = document.querySelectorAll('a, button, [role="button"], [role="link"], input[type="submit"], input[type="button"], summary, label');
@@ -106,8 +120,14 @@ const HELPERS = `
 
 export const wrapPageScript = (body) => `(() => {\n${HELPERS}\n${body}\n})()`;
 
-export const buildSnapshotScript = ({ selector } = {}) => wrapPageScript(`
-  var scopeSelector = ${JSON.stringify(selector ?? '')};
+// The limits are a second argument, which the agent's parameters never reach.
+export const buildSnapshotScript = (
+  { selector } = {},
+  { maxText = MAX_TEXT_CHARS, maxElements = MAX_ELEMENTS } = {},
+) =>
+  wrapPageScript(`
+  MAX_ELEMENTS = ${maxElements};
+  var scopeSelector = ${JSON.stringify(selector ?? "")};
   var root = document;
   if (scopeSelector) {
     try { root = document.querySelector(scopeSelector); }
@@ -157,16 +177,17 @@ export const buildSnapshotScript = ({ selector } = {}) => wrapPageScript(`
     ok: true, url: String(location.href), title: String(document.title || ''),
     scope: scopeSelector || 'document', scrollY: Math.round(window.scrollY),
     maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
-    text: text.slice(0, ${MAX_TEXT_CHARS}), elements: elements
+    text: text.slice(0, ${maxText}), elements: elements
   };
-  if (text.length > ${MAX_TEXT_CHARS}) { result.textTruncated = true; result.textTotalChars = text.length; }
+  if (text.length > ${maxText}) { result.textTruncated = true; result.textTotalChars = text.length; }
   if (visibleTotal > elements.length) { result.elementsTruncated = true; result.interactiveElementsOnPage = visibleTotal; }
   return result;
 `);
 
-export const buildClickScript = ({ selector, text }) => wrapPageScript(`
-  var selector = ${JSON.stringify(selector ?? '')};
-  var labelText = ${JSON.stringify(text ?? '')};
+export const buildClickScript = ({ selector, text }) =>
+  wrapPageScript(`
+  var selector = ${JSON.stringify(selector ?? "")};
+  var labelText = ${JSON.stringify(text ?? "")};
   var target = null;
   if (selector) {
     try { target = document.querySelector(selector); }
@@ -177,12 +198,72 @@ export const buildClickScript = ({ selector, text }) => wrapPageScript(`
     if (!target) return { ok: false, error: 'No clickable element has the label ' + labelText };
   }
   if (target.disabled === true) return { ok: false, error: 'Element is disabled' };
-  target.scrollIntoView({ block: 'center', inline: 'center' });
-  target.click();
-  return { ok: true, clicked: cssPath(target), label: label(target), url: String(location.href) };
+  if (target instanceof HTMLSelectElement) return { ok: false, error: 'Use browser.select to choose an option of a native select' };
+  target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  return (async function () {
+    if (!(await stopsMoving(target))) return { ok: false, error: 'The element is still moving' };
+    var rect = target.getBoundingClientRect();
+    var left = Math.max(rect.left, 0), right = Math.min(rect.right, innerWidth);
+    var top = Math.max(rect.top, 0), bottom = Math.min(rect.bottom, innerHeight);
+    if (right <= left || bottom <= top || getComputedStyle(target).visibility === 'hidden') {
+      return { ok: false, error: 'The element is not visible' };
+    }
+    var x = (left + right) / 2, y = (top + bottom) / 2;
+    var hit = document.elementFromPoint(x, y);
+    var hitLabel = hit && hit.closest('label');
+    if (!hit || !(hit === target || target.contains(hit) || (hitLabel && hitLabel.control === target))) {
+      var cover = hit ? cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
+      return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
+    }
+    return { ok: true, x: x, y: y, clicked: cssPath(target), label: label(target), url: String(location.href) };
+  })();
 `);
 
-export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
+// Where a point in a frame's viewport shows in the document that embeds it,
+// called on the frame's element. It fails like a click when the point is out
+// of sight or something else shows there; `prefix` starts the selector of what
+// covers it, for a document that is itself a frame.
+// shortcut: assumes the frame's element is not transformed or zoomed; map through DOM.getContentQuads if agents meet such frames.
+export const FRAME_POINT_FUNCTION = `function (x, y, prefix) {
+${HELPERS}
+  var owner = this;
+  return (async function () {
+    // The frame's element moves on its own page too, as in a modal sliding in or a smooth scroll.
+    if (!(await stopsMoving(owner))) return { ok: false, error: 'The element is still moving' };
+    var rect = owner.getBoundingClientRect();
+    var style = getComputedStyle(owner);
+    var px = rect.left + owner.clientLeft + parseFloat(style.paddingLeft) + x;
+    var py = rect.top + owner.clientTop + parseFloat(style.paddingTop) + y;
+    if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) {
+      return { ok: false, error: 'The element is not visible' };
+    }
+    // A frame in a shadow tree shows as the tree's host: look inside open trees.
+    var hit = document.elementFromPoint(px, py);
+    while (hit && hit !== owner && hit.shadowRoot) {
+      var inner = hit.shadowRoot.elementFromPoint(px, py);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    // shortcut: a closed tree's host stands for the frame in it, so something else in that tree covering the frame goes unseen; ask DOM.getNodeForLocation if that matters.
+    for (var host = owner.getRootNode().host; host && hit !== owner; host = host.getRootNode().host) {
+      if (hit === host) hit = owner;
+    }
+    if (hit !== owner) {
+      var cover = hit ? prefix + cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
+      return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
+    }
+    return { ok: true, x: px, y: py };
+  })();
+}`;
+
+// Whether a document has a clickable element with the label, without clicking it.
+export const buildHasLabelScript = ({ text }) =>
+  wrapPageScript(`
+  return { ok: true, found: Boolean(findByText(${JSON.stringify(text ?? "")})) };
+`);
+
+export const buildTypeScript = ({ selector, value, submit }) =>
+  wrapPageScript(`
   var selector = ${JSON.stringify(selector)};
   var value = ${JSON.stringify(value)};
   var target = null;
@@ -201,7 +282,7 @@ export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
   }
   target.dispatchEvent(new Event('input', { bubbles: true }));
   target.dispatchEvent(new Event('change', { bubbles: true }));
-  if (${submit ? 'true' : 'false'}) {
+  if (${submit ? "true" : "false"}) {
     var event = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true };
     target.dispatchEvent(new KeyboardEvent('keydown', event));
     target.dispatchEvent(new KeyboardEvent('keyup', event));
@@ -212,12 +293,12 @@ export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
 
 // Every refusal happens before the selection changes, so a failed select leaves the page as it was.
 export const buildSelectScript = ({ selector, label, value }) => {
-  const byLabel = typeof label === 'string';
-  const criterion = byLabel === (typeof value === 'string') ? '' : byLabel ? 'label' : 'value';
+  const byLabel = typeof label === "string";
+  const criterion = byLabel === (typeof value === "string") ? "" : byLabel ? "label" : "value";
   return wrapPageScript(`
-  var selector = ${JSON.stringify(selector ?? '')};
+  var selector = ${JSON.stringify(selector ?? "")};
   var criterion = ${JSON.stringify(criterion)};
-  var wanted = ${JSON.stringify(byLabel ? label : value ?? '')};
+  var wanted = ${JSON.stringify(byLabel ? label : (value ?? ""))};
   if (!criterion) return { ok: false, error: 'browser.select requires exactly one of label or value' };
   var target = null;
   try { target = document.querySelector(selector); }

@@ -1,6 +1,6 @@
 # Server Browser Agentic for OpenChamber
 
-An independent fork of [Server Browser](https://github.com/JosueGalRe/openchamber-server-browser), based on upstream `v0.10.0`. OpenChamber shows this build as **Server Browser Agentic (Fork)**. See [PATCHES.md](PATCHES.md) for the fork-specific behavior and configuration.
+An independent fork of [Server Browser](https://github.com/JosueGalRe/openchamber-server-browser), based on upstream `v0.14.0`. OpenChamber shows this build as **Server Browser Agentic (Fork)**. See [PATCHES.md](PATCHES.md) for the fork-specific behavior and configuration.
 
 A real Chrome that runs on your OpenChamber server, shared by you and your agents. The agent browses with OpenChamber's `openchamber_web` tool. You watch the same page in a panel, step in when it needs a person (a sign-in, a captcha, a tricky form), and hand it back. Cookies, sign-ins, and form values carry over. You can also open Chrome DevTools on the page.
 
@@ -11,16 +11,19 @@ A real Chrome that runs on your OpenChamber server, shared by you and your agent
 ## What you can do
 
 - **Watch the agent work**, live, in the Server Browser panel.
-- **Take over at any moment** by clicking or typing in the page. The agent waits until you hand control back.
+- **Let the agent work inside embedded pages**, such as a sign-in form from another site, with selectors that name the frame.
+- **Take over at any moment** by clicking or typing in the page. The agent waits until you hand control back, and from OpenChamber 2.7.1 it can ask you for a sign-in and be woken when you hand the browser back.
 - **Browse yourself** with tabs, an address bar, back, forward, reload, and phone, tablet, or desktop sizes.
 - **Debug with Chrome DevTools**: Elements, Console, Network, and the rest, for the page you are looking at.
-- **Keep chats apart**: every chat gets its own browser, with its own cookies and sign-ins.
-- **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. This needs OpenChamber 2.5.2 or newer.
+- **Keep chats apart**: every chat gets its own browser, with its own cookies and sign-ins. Or, with project profiles on, keep a project's sign-ins for its next chats.
+- **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. A chat's browser also closes when you archive or delete the chat.
 - **Use it from your phone** in OpenChamber's mobile app or a phone's browser. This needs OpenChamber 2.7.1 or newer.
+- **See which chats have a browser** from a mark on their row in the sidebar; clicking it opens that chat with its browser. This needs OpenChamber 2.7.1 or newer, on web and desktop.
+- **Use it in English or Spanish**: it follows OpenChamber's language, and switches with it.
 
 ## Requirements
 
-- OpenChamber 2.0.1 or newer.
+- OpenChamber 2.7.0 or newer.
 - Google Chrome or Chromium installed on the machine where OpenChamber runs. That is the server, which is your own computer only if OpenChamber runs there.
 
 ## Install
@@ -30,7 +33,7 @@ A real Chrome that runs on your OpenChamber server, shared by you and your agent
 3. Under **Settings → General → OpenChamber Tools → Browser provider**, select **Server Browser Agentic (Fork)**.
 4. In a chat, ask the agent to open a page. Then open **Server Browser Agentic (Fork)** from the panel rail.
 
-To update a Git installation of this fork, use **Update** in Settings → Extensions when a new version is offered, and back up your `config.json` first if you made one.
+To update a Git installation of this fork, use **Update** in Settings → Extensions when a new version is offered, and back up your `config.json` first if you made one. Installing upstream's URL over it replaces the fork and drops its patches.
 
 ## Using it
 
@@ -68,20 +71,21 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 
 ## Troubleshooting
 
-| You see | What to do |
-| --- | --- |
-| A page saying the address is blocked | Allow it in `config.json` as above, then restart the extension. |
-| The agent says the user controls the browser | You took control by clicking in the page. Click **Hand back to agent**. |
-| The agent's `browser.tabs.open` or another `browser.*` tool fails with `browser.disconnected` | Those are OpenCode's own browser tools. Ask the agent to use `openchamber_web`. |
-| The panel asks you to open the chat's browser, and the toolbar is greyed out | This chat has no browser yet. Click **Open for this chat** or ask the agent to open a page. |
-| "Chrome or Chromium was not found" | Add `"chromePath": "/path/to/chrome"` to `config.json`. |
-| A dropdown (`<select>`) does not open | Chrome draws those menus outside the page. Turn on the last toolbar button, "Show native select menus". |
-| Copy shows a notification instead of copying | Click its **Copy** button. Your browser did not let OpenChamber write the clipboard directly. |
+| You see                                                                                       | What to do                                                                                                                                 |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| A page saying the address is blocked                                                          | Allow it in `config.json` as above, then restart the extension.                                                                            |
+| The agent says the user controls the browser                                                  | You took control by clicking in the page. Click **Hand back to agent**.                                                                    |
+| The agent's `browser.tabs.open` or another `browser.*` tool fails with `browser.disconnected` | Those are OpenCode's own browser tools. Ask the agent to use `openchamber_web`.                                                            |
+| The panel asks you to open the chat's browser, and the toolbar is greyed out                  | This chat has no browser yet. Click **Open for this chat** or ask the agent to open a page.                                                |
+| "Chrome or Chromium was not found"                                                            | Add `"chromePath": "/path/to/chrome"` to `config.json`.                                                                                    |
+| "Chrome could not start its sandbox"                                                          | In a container or as root, add `"noSandbox": true` to `config.json`. [Security](docs/security.md#chromes-sandbox) says what that gives up. |
+| A dropdown (`<select>`) does not open                                                         | Chrome draws those menus outside the page. Turn on the last toolbar button, "Show native select menus".                                    |
+| Copy shows a notification instead of copying                                                  | Click its **Copy** button. Your browser did not let OpenChamber write the clipboard directly.                                              |
 
 ## Good to know
 
-- **Browsers are temporary.** A chat's browser closes after `idleMinutes` unused (five by default), and its cookies and sign-ins go with it. Restarting OpenChamber does the same.
-- **Up to four chats** can have a browser at once.
+- **Browsers are temporary.** A chat's browser closes after five minutes unused, and its cookies and sign-ins go with it. Restarting OpenChamber does the same. `idleMinutes` in `config.json` changes the five minutes; `0` never expires a browser. To keep a project's sign-ins, turn on [project profiles](docs/configuration.md#keeping-sign-ins-per-project).
+- **Up to four chats** can have a browser at once. `maxScopes` in `config.json` changes the four.
 - **The browser runs on the server.** So `localhost` means the server, not your laptop.
 - **Everyone with the panel sees the same browser.** It is not a privacy barrier between people sharing one OpenChamber.
 - **Sites see regular Chrome.** That is what lets Google sign-in work, and it also means sites cannot tell that an agent may be driving.
@@ -90,7 +94,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 ## More
 
 - [How it works](docs/how-it-works.md): agent actions, tabs, sizes, DevTools, and lifetimes in detail.
-- [Configuration](docs/configuration.md): allowing local servers and networks, discovery, and a custom Chrome.
+- [Configuration](docs/configuration.md): allowing local servers and networks, discovery, a custom Chrome, extensions, and kept sign-ins.
 - [Security](docs/security.md): what the extension isolates and what it trusts.
 - [Parity and roadmap](docs/parity.md): how this compares with the original Server Browser in [OpenChamber PR #3425](https://github.com/openchamber/openchamber/pull/3425), and what remains.
 - [Development](docs/development.md): building, testing, releasing, and what has been validated.

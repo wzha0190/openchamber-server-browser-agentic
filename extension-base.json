@@ -1,0 +1,8 @@
+{
+  "public": true,
+  "files": {
+    "scripts/package.ts": false,
+    "scripts/zip.ts": false,
+    "src/frames/sdk-kit.ts": "src/frames/sdk-kit.ts"
+  }
+}
