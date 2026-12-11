@@ -116,21 +116,19 @@ const clickEvents = [
 
 const handbacks = (manager) => manager.state().scopes[0]?.handbacks ?? 0;
 
-test("packs a frame with what the host's headers said, for the panel to draw", async (context) => {
+test("answers a frame as JSON with the picture in base64, for the panel to draw", async (context) => {
   const fixture = await start();
   context.onTestFinished(() => fixture.service.close());
   await fixture.manager.perform("browser.open", { url: "https://one.test" }, undefined, chat);
 
   const response = await fixture.call(`/viewer/frame?after=0&wait=0&viewer=${VIEWER}`);
   assert.equal(response.status, 200);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const length = bytes.readUInt32BE(0);
-  const meta = JSON.parse(bytes.subarray(4, 4 + length).toString("utf8"));
+  const frame = await response.json();
   assert.deepEqual(
-    { seq: meta.seq, width: meta.width, height: meta.height, mime: meta.mime },
+    { seq: frame.seq, width: frame.width, height: frame.height, mime: frame.mime },
     { seq: 1, width: 800, height: 600, mime: "image/jpeg" },
   );
-  assert.equal(bytes.subarray(4 + length).toString(), "jpeg-bytes");
+  assert.equal(Buffer.from(frame.data, "base64").toString(), "jpeg-bytes");
 });
 
 test("a person's input takes the page, the agent keeps acting, and hand-back wakes a wait", async (context) => {

@@ -12,7 +12,7 @@ import { setLocale } from "../shared/i18n.ts";
 import { Dock } from "./dock.tsx";
 import { Inspector } from "./inspector.tsx";
 import { followHostLocale } from "./locale.ts";
-import { Viewer } from "./viewer.tsx";
+import { readFrame, Viewer } from "./viewer.tsx";
 import { publishControl } from "./viewer-bridge.ts";
 
 type Answer = { status: number; body: string } | undefined;
@@ -340,14 +340,23 @@ describe("the inspector", () => {
 
 // Agentic fork: the panel draws the page's picture itself.
 describe("the viewer", () => {
+  it("reads the service's frame and refuses anything else", () => {
+    const frame = { seq: 4, width: 2, height: 1, mime: "image/jpeg", data: btoa("ab") };
+    expect(readFrame(JSON.stringify(frame))?.image).toEqual(new Uint8Array([97, 98]));
+    expect(readFrame(JSON.stringify({ ...frame, data: "%%" }))).toBeNull();
+    expect(readFrame(JSON.stringify({ ...frame, seq: "4" }))).toBeNull();
+    expect(readFrame("not json")).toBeNull();
+  });
+
   it("says who holds the page, and hands it back for the viewer that holds it", async () => {
     const seen = diagnostics();
     const { host, speak, asked } = connect((request) =>
       request.path === "/viewer/frame" ? { status: 204, body: "" } : json(browserState()),
     );
     const root = mount(() => <Viewer host={host} />);
-    // The fake host offers no serviceBytes, as an older OpenChamber would.
-    expect(root.querySelector(".viewer-empty")?.textContent).toContain("cannot send");
+    expect(root.querySelector(".viewer-empty")?.textContent).toBe(
+      "The page shows here once this chat's browser is open.",
+    );
 
     publishControl({ controller: "user", viewerInControl: true });
     flush();

@@ -28,8 +28,10 @@ import {
   type ControlState,
 } from "./viewer-bridge.ts";
 
-const FRAME_WAIT_MS = 20_000;
+// Under the host's 20 s limit for a text serviceRequest.
+const FRAME_WAIT_MS = 10_000;
 const RETRY_MS = 1_000;
+const MIN_POLL_MS = 250;
 const RESIZE_DEBOUNCE_MS = 120;
 // A touch that moves this far (CSS px) scrolls the page instead of tapping it.
 const TOUCH_SLOP = 8;
@@ -48,26 +50,32 @@ type FrameMeta = {
 type Shown = { bitmap: ImageBitmap; width: number; height: number };
 type Placement = { x: number; y: number; width: number; height: number };
 
-/** The service's packed frame: a 4-byte length, that much JSON, then the picture. */
-export const unpackFrame = (bytes: Uint8Array): { meta: FrameMeta; image: Uint8Array } | null => {
-  if (bytes.length < 4) return null;
-  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
-  if (length === 0 || 4 + length > bytes.length) return null;
+/** The service's frame: what the host's headers said, and the picture in base64. */
+export const readFrame = (body: string): { meta: FrameMeta; image: Uint8Array } | null => {
   try {
-    const meta: unknown = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
-    if (!meta || typeof meta !== "object") return null;
-    const { seq, width, height, mime } = meta as Record<string, unknown>;
+    const value: unknown = JSON.parse(body);
+    if (!value || typeof value !== "object") return null;
+    const { seq, width, height, mime, data } = value as Record<string, unknown>;
     if (
       !Number.isSafeInteger(seq) ||
       !Number.isSafeInteger(width) ||
       !Number.isSafeInteger(height) ||
-      typeof mime !== "string"
+      typeof mime !== "string" ||
+      typeof data !== "string"
     ) {
       return null;
     }
-    return { meta: meta as FrameMeta, image: bytes.subarray(4 + length) };
+    const binary = atob(data);
+    const image = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) image[index] = binary.charCodeAt(index);
+    return { meta: value as FrameMeta, image };
   } catch (error) {
-    if (error instanceof SyntaxError) return null;
+    if (
+      error instanceof SyntaxError ||
+      // atob's refusal; not every DOM's DOMException is the global one.
+      (error instanceof Error && error.name === "InvalidCharacterError")
+    )
+      return null;
     throw error;
   }
 };
@@ -85,7 +93,6 @@ export const Viewer = (props: { host: HostClient }): JSX.Element => {
   const [control, setControl] = createSignal<ControlState | null>(null);
   const [agentActive, setAgentActive] = createSignal(false);
   const [hasFrame, setHasFrame] = createSignal(false);
-  const [unsupported, setUnsupported] = createSignal(false);
   const [stale, setStale] = createSignal(false);
 
   let stage!: HTMLDivElement;
@@ -263,19 +270,22 @@ export const Viewer = (props: { host: HostClient }): JSX.Element => {
     // Long polls for the next frame, one at a time, like the host's own viewer.
     const frames = async (): Promise<void> => {
       while (alive) {
+        const asked = Date.now();
         try {
           const result = await props.host.serviceRequest(
             withLocale({
               method: "GET",
               path: "/viewer/frame",
               query: { after: String(lastSeq), wait: String(FRAME_WAIT_MS) },
-              responseType: "bytes",
             }),
           );
           if (!alive) return;
-          if (result.status === 204) continue;
-          const packed =
-            result.status === 200 && "bytes" in result ? unpackFrame(result.bytes) : null;
+          if (result.status === 204) {
+            // A service that answers at once instead of waiting is not polled in a tight loop.
+            if (Date.now() - asked < MIN_POLL_MS) await delay(MIN_POLL_MS);
+            continue;
+          }
+          const packed = result.status === 200 ? readFrame(result.body) : null;
           if (!packed) {
             await delay(RETRY_MS);
             continue;
@@ -302,12 +312,7 @@ export const Viewer = (props: { host: HostClient }): JSX.Element => {
     };
 
     let frameLoop: Promise<void> | null = null;
-    const stopReady = props.host.onReady((context) => {
-      if (!context.features?.serviceBytes) {
-        setUnsupported(true);
-        return;
-      }
-      if (unsupported()) setUnsupported(false);
+    const stopReady = props.host.onReady(() => {
       if (frameLoop) return;
       frameLoop = frames();
       reportSize();
@@ -507,8 +512,8 @@ export const Viewer = (props: { host: HostClient }): JSX.Element => {
           spellcheck="false"
           aria-label={t("viewer.label")}
         />
-        <p class="viewer-empty" hidden={hasFrame() && !unsupported()}>
-          {t(unsupported() ? "viewer.unsupported" : "viewer.empty")}
+        <p class="viewer-empty" hidden={hasFrame()}>
+          {t("viewer.empty")}
         </p>
       </div>
     </>

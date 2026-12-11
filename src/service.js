@@ -217,14 +217,9 @@ const ownViewerOf = (value) =>
 export const VIEWER_LEASE_MS = 45_000;
 const VIEWER_LEASE_SWEEP_MS = 5_000;
 
-// One frame for the panel: a 4-byte big-endian length, that many bytes of JSON
-// with what the host's headers said, then the picture.
-const packFrame = (meta, bytes) => {
-  const head = Buffer.from(JSON.stringify(meta));
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(head.length);
-  return Buffer.concat([length, head, bytes]);
-};
+// One frame for the panel, as JSON with the picture in base64: OpenChamber
+// before serviceBytes answers a frame's serviceRequest only as text.
+const frameAnswer = (meta, bytes) => ({ ...meta, data: bytes.toString("base64") });
 
 // Console, network, and JavaScript for the inspector page. Errors carry a code
 // the page can act on, such as CAPTURE_GONE to start a fresh capture.
@@ -313,22 +308,21 @@ export const createService = ({
         return response.end();
       }
       const title = String(frame.title ?? "").slice(0, SURFACE_TITLE_MAX);
-      const bytes = packFrame(
-        {
-          seq: frame.sequence,
-          width: frame.width,
-          height: frame.height,
-          mime: frame.mime,
-          ...(title ? { title } : {}),
-          agentActive: runtime.agentActive === true,
-        },
-        frame.bytes,
+      return json(
+        response,
+        200,
+        frameAnswer(
+          {
+            seq: frame.sequence,
+            width: frame.width,
+            height: frame.height,
+            mime: frame.mime,
+            ...(title ? { title } : {}),
+            agentActive: runtime.agentActive === true,
+          },
+          Buffer.from(frame.bytes),
+        ),
       );
-      response.writeHead(200, {
-        "content-type": "application/octet-stream",
-        "content-length": bytes.length,
-      });
-      return response.end(bytes);
     }
     if (request.method === "POST" && url.pathname === "/viewer/input") {
       const body = await readObjectBody(request);

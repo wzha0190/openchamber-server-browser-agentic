@@ -84,8 +84,6 @@ export const es: Record<keyof typeof en, string> = {
     "Tienes el control de la página, así que esta barra también actúa sobre ella.",
   "viewer.label": "Página del navegador compartido",
   "viewer.empty": "La página aparece aquí cuando se abre el navegador de este chat.",
-  "viewer.unsupported":
-    "Este OpenChamber no puede enviar la imagen de la página a un panel de extensión. Actualiza OpenChamber para verla aquí.",
   "viewer.youControl": "Estás usando la página. El agente puede seguir actuando en ella.",
   "viewer.otherControls": "Otra persona está usando la página.",
   "viewer.agentActive": "El agente está actuando en la página.",

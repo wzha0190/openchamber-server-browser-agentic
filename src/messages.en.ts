@@ -84,8 +84,6 @@ export const en = {
 
   "viewer.label": "Shared browser page",
   "viewer.empty": "The page shows here once this chat's browser is open.",
-  "viewer.unsupported":
-    "This OpenChamber cannot send the page's picture to an extension panel. Update OpenChamber to show it here.",
   "viewer.youControl": "You're using the page. The agent can keep acting on it.",
   "viewer.otherControls": "Someone else is using the page.",
   "viewer.agentActive": "The agent is acting on the page.",

@@ -1003,7 +1003,6 @@ var t = createTranslate({
 		"status.agent": "Waiting for the agent action to finish",
 		"viewer.label": "Shared browser page",
 		"viewer.empty": "The page shows here once this chat's browser is open.",
-		"viewer.unsupported": "This OpenChamber cannot send the page's picture to an extension panel. Update OpenChamber to show it here.",
 		"viewer.youControl": "You're using the page. The agent can keep acting on it.",
 		"viewer.otherControls": "Someone else is using the page.",
 		"viewer.agentActive": "The agent is acting on the page.",
@@ -1202,7 +1201,6 @@ var t = createTranslate({
 		"status.youControl": "Tienes el control de la página, así que esta barra también actúa sobre ella.",
 		"viewer.label": "Página del navegador compartido",
 		"viewer.empty": "La página aparece aquí cuando se abre el navegador de este chat.",
-		"viewer.unsupported": "Este OpenChamber no puede enviar la imagen de la página a un panel de extensión. Actualiza OpenChamber para verla aquí.",
 		"viewer.youControl": "Estás usando la página. El agente puede seguir actuando en ella.",
 		"viewer.otherControls": "Otra persona está usando la página.",
 		"viewer.agentActive": "El agente está actuando en la página.",
@@ -10660,16 +10658,10 @@ var dockAccess = (request, url) => {
 var ownViewerOf = (value) => typeof value === "string" && /^viewer-[\w-]{8,120}$/.test(value) ? value : null;
 var VIEWER_LEASE_MS = 45e3;
 var VIEWER_LEASE_SWEEP_MS = 5e3;
-var packFrame = (meta, bytes) => {
-	const head = Buffer.from(JSON.stringify(meta));
-	const length = Buffer.alloc(4);
-	length.writeUInt32BE(head.length);
-	return Buffer.concat([
-		length,
-		head,
-		bytes
-	]);
-};
+var frameAnswer = (meta, bytes) => ({
+	...meta,
+	data: bytes.toString("base64")
+});
 var handleInspector = async (runtime, operation, request, url) => {
 	if (operation === "events") {
 		const captureId = url.searchParams.get("captureId");
@@ -10742,19 +10734,14 @@ var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = nu
 				return response.end();
 			}
 			const title = String(frame.title ?? "").slice(0, 200);
-			const bytes = packFrame({
+			return json(response, 200, frameAnswer({
 				seq: frame.sequence,
 				width: frame.width,
 				height: frame.height,
 				mime: frame.mime,
 				...title ? { title } : {},
 				agentActive: runtime.agentActive === true
-			}, frame.bytes);
-			response.writeHead(200, {
-				"content-type": "application/octet-stream",
-				"content-length": bytes.length
-			});
-			return response.end(bytes);
+			}, Buffer.from(frame.bytes)));
 		}
 		if (request.method === "POST" && url.pathname === "/viewer/input") {
 			const body = await readObjectBody(request);

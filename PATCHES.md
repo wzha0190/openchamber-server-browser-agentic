@@ -20,17 +20,17 @@ Changed in `src/config.js`, `src/main.js`, `src/browser-manager.js`, `src/browse
 
 The manifest drops `service.surface` (and `panel.dock` and `panel.size`, which only go with it). The panel draws the page itself: `src/frames/viewer.tsx` puts a canvas under the dock and talks to the service through the host's `serviceRequest`:
 
-| Route                                 | What it does                                                                                                                                                 |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /viewer/frame?after&wait&viewer` | Long poll for the next frame, as bytes: a 4-byte big-endian length, that much JSON (`seq`, `width`, `height`, `mime`, `title`, `agentActive`), then the JPEG |
-| `POST /viewer/input`                  | `{ viewer, frameSeq, events }`, the host's `SurfaceInputEvent`s; the first click, key, wheel or paste takes control for that viewer                          |
-| `POST /viewer/release`                | `{ viewer }`: **Hand back to agent**, which counts a handback and wakes a `server-browser/handback` wait                                                     |
-| `POST /viewer/resize`                 | `{ width, height }` in device pixels                                                                                                                         |
-| `GET /viewer/clipboard`               | What Cmd/Ctrl+C copied, which the panel writes with `host.writeClipboard`                                                                                    |
+| Route                                 | What it does                                                                                                                                   |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /viewer/frame?after&wait&viewer` | Long poll (up to 10 s) for the next frame, as JSON: `seq`, `width`, `height`, `mime`, `title`, `agentActive`, and the JPEG in base64 as `data` |
+| `POST /viewer/input`                  | `{ viewer, frameSeq, events }`, the host's `SurfaceInputEvent`s; the first click, key, wheel or paste takes control for that viewer            |
+| `POST /viewer/release`                | `{ viewer }`: **Hand back to agent**, which counts a handback and wakes a `server-browser/handback` wait                                       |
+| `POST /viewer/resize`                 | `{ width, height }` in device pixels                                                                                                           |
+| `GET /viewer/clipboard`               | What Cmd/Ctrl+C copied, which the panel writes with `host.writeClipboard`                                                                      |
 
 Every dock request carries `viewer` and `frameSeq` in its query, standing in for the headers the host set for its own viewer. A panel that stops polling for 45 s (`VIEWER_LEASE_MS`) gives control back, as a closed host viewer did.
 
-OpenChamber keeps no surface session for the extension, so its guard (`userControls` in the host's browser-control provider) is always false and never refuses the agent. With `agentTakesControl`, the agent acts while a person holds the page; without it the extension's own guard makes the agent wait until **Hand back to agent**, as upstream does. It needs an OpenChamber whose frames offer `features.serviceBytes`; older ones show a notice in place of the picture. Touch: a tap clicks and a drag scrolls; typing on a phone goes through the dock's keyboard button as before.
+OpenChamber keeps no surface session for the extension, so its guard (`userControls` in the host's browser-control provider) is always false and never refuses the agent. With `agentTakesControl`, the agent acts while a person holds the page; without it the extension's own guard makes the agent wait until **Hand back to agent**, as upstream does. Frames travel as text because OpenChamber 2.8 has no byte-level `serviceRequest` yet (`features.serviceBytes` arrives later). Touch: a tap clicks and a drag scrolls; typing on a phone goes through the dock's keyboard button as before.
 
 Changed in `package.json`, `panel/index.html`, `src/service.js`, `src/frames/dock-main.tsx`, `src/frames/dock.tsx`, `src/frames/service.ts`, the new `src/frames/viewer.tsx` and `src/frames/viewer-bridge.ts`, and the messages, with tests in `test/viewer.test.js` and `src/frames/frames.test.tsx`.
 
