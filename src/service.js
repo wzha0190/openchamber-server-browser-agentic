@@ -187,10 +187,44 @@ const frameSeqOf = (request) => {
 };
 
 // A dock request acts for its viewer only while the host says that viewer holds control.
-const dockAccess = (request) => ({
-  viewer: request.headers[SURFACE_VIEWER_CONTROLS_HEADER] === "1" ? viewerOf(request) : null,
-  frameSeq: frameSeqOf(request),
-});
+// Agentic fork: the panel draws the picture itself, so no host viewer sets the
+// headers; its requests name the panel's own viewer and frame in the query, and
+// the manager compares that viewer with the one holding control.
+const dockAccess = (request, url) => {
+  if (request.headers[SURFACE_VIEWER_HEADER] !== undefined) {
+    return {
+      viewer: request.headers[SURFACE_VIEWER_CONTROLS_HEADER] === "1" ? viewerOf(request) : null,
+      frameSeq: frameSeqOf(request),
+    };
+  }
+  const viewer = ownViewerOf(url.searchParams.get("viewer"));
+  const frameSeq = url.searchParams.get("frameSeq");
+  return {
+    viewer,
+    frameSeq:
+      viewer && frameSeq && /^\d+$/.test(frameSeq) && Number.isSafeInteger(Number(frameSeq))
+        ? Number(frameSeq)
+        : null,
+  };
+};
+
+// The panel's own viewer: an id it makes up, as the host's viewer ids are.
+const ownViewerOf = (value) =>
+  typeof value === "string" && /^viewer-[\w-]{8,120}$/.test(value) ? value : null;
+
+// A panel that stops asking for frames for this long has gone, as a closed
+// host viewer had; the control it held goes back, which wakes a handback wait.
+export const VIEWER_LEASE_MS = 45_000;
+const VIEWER_LEASE_SWEEP_MS = 5_000;
+
+// One frame for the panel: a 4-byte big-endian length, that many bytes of JSON
+// with what the host's headers said, then the picture.
+const packFrame = (meta, bytes) => {
+  const head = Buffer.from(JSON.stringify(meta));
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(head.length);
+  return Buffer.concat([length, head, bytes]);
+};
 
 // Console, network, and JavaScript for the inspector page. Errors carry a code
 // the page can act on, such as CAPTURE_GONE to start a fresh capture.
@@ -227,7 +261,16 @@ const handleInspector = async (runtime, operation, request, url) => {
 
 // profiles, with projectProfiles on, gives Work Status each project's kept
 // profile, and stops each project's Chrome when the service stops.
-export const createService = ({ runtime, token, port = 0, profiles = null, basicAuth = null }) => {
+export const createService = ({
+  runtime,
+  token,
+  port = 0,
+  profiles = null,
+  basicAuth = null,
+  now = Date.now,
+  setTimer = setInterval,
+  clearTimer = clearInterval,
+}) => {
   if (!runtime?.perform || !runtime?.close)
     throw new Error("createService requires a browser runtime");
   if (typeof token !== "string" || token.length === 0)
@@ -236,6 +279,100 @@ export const createService = ({ runtime, token, port = 0, profiles = null, basic
     throw new Error("Service port must be from 0 to 65535");
   const activeRequests = new Set();
   const status = createStatusSection({ runtime, profiles });
+  // Agentic fork: when each of the panel's own viewers last asked for a frame or sent input.
+  const viewersSeen = new Map();
+  const seen = (viewer) => {
+    if (viewer) viewersSeen.set(viewer, now());
+  };
+  const sweepViewers = async () => {
+    const cutoff = now() - VIEWER_LEASE_MS;
+    for (const [viewer, at] of viewersSeen) {
+      if (at > cutoff) continue;
+      viewersSeen.delete(viewer);
+      if (runtime.state({ viewer }).viewerInControl) await runtime.surfaceControl("none");
+    }
+  };
+  const leaseTimer = setTimer(() => {
+    void sweepViewers().catch(() => {});
+  }, VIEWER_LEASE_SWEEP_MS);
+  leaseTimer?.unref?.();
+
+  // The panel's picture: frames, input, hand-back, size and copy, through the
+  // host's serviceRequest. false when the path is not one of them.
+  const handleViewer = async (request, response, url, signal) => {
+    if (request.method === "GET" && url.pathname === "/viewer/frame") {
+      const after = queryInteger(url, "after", 0, Number.MAX_SAFE_INTEGER);
+      const wait = queryInteger(url, "wait", 0, SURFACE_FRAME_WAIT_MS);
+      if (after === null || wait === null) return text(response, 400, "Invalid frame query\n");
+      const viewer = ownViewerOf(url.searchParams.get("viewer"));
+      seen(viewer);
+      const frame = await runtime.surfaceFrame({ after, wait, signal });
+      seen(viewer);
+      if (!frame) {
+        response.writeHead(204);
+        return response.end();
+      }
+      const title = String(frame.title ?? "").slice(0, SURFACE_TITLE_MAX);
+      const bytes = packFrame(
+        {
+          seq: frame.sequence,
+          width: frame.width,
+          height: frame.height,
+          mime: frame.mime,
+          ...(title ? { title } : {}),
+          agentActive: runtime.agentActive === true,
+        },
+        frame.bytes,
+      );
+      response.writeHead(200, {
+        "content-type": "application/octet-stream",
+        "content-length": bytes.length,
+      });
+      return response.end(bytes);
+    }
+    if (request.method === "POST" && url.pathname === "/viewer/input") {
+      const body = await readObjectBody(request);
+      const viewer = ownViewerOf(body?.viewer);
+      const parsed = viewer ? readSurfaceInputBatch(JSON.stringify({ events: body.events })) : null;
+      if (!parsed) return text(response, 400, "Invalid viewer input\n");
+      seen(viewer);
+      const frameSeq =
+        Number.isSafeInteger(body.frameSeq) && body.frameSeq >= 0 ? body.frameSeq : null;
+      try {
+        await runtime.surfaceInput(parsed.events, { viewer, frameSeq });
+      } catch (error) {
+        if (!/browser view changed/i.test(errorMessage(error))) throw error;
+        return json(response, 409, { ok: false, stale: true });
+      }
+      response.writeHead(204);
+      return response.end();
+    }
+    if (request.method === "POST" && url.pathname === "/viewer/release") {
+      const body = await readObjectBody(request);
+      const viewer = ownViewerOf(body?.viewer);
+      if (!viewer) return text(response, 400, "Invalid viewer\n");
+      if (runtime.state({ viewer }).viewerInControl) await runtime.surfaceControl("none");
+      return json(
+        response,
+        200,
+        runtime.state({ viewer }, { locale: pickLocale(url.searchParams.get("locale")) }),
+      );
+    }
+    if (request.method === "POST" && url.pathname === "/viewer/resize") {
+      const parsed = readSurfaceResizeRequest(await readBody(request));
+      if (!parsed) return text(response, 400, "Invalid viewer size\n");
+      return json(response, 200, await runtime.surfaceResize(parsed));
+    }
+    if (request.method === "GET" && url.pathname === "/viewer/clipboard") {
+      const copied = await runtime.surfaceClipboard();
+      if (!copied) {
+        response.writeHead(204);
+        return response.end();
+      }
+      return json(response, 200, { text: copied });
+    }
+    return false;
+  };
   let listening = false;
   let closePromise = null;
 
@@ -334,7 +471,12 @@ export const createService = ({ runtime, token, port = 0, profiles = null, basic
       }
     }
 
-    const access = dockAccess(request);
+    const access = dockAccess(request, url);
+
+    if (url.pathname.startsWith("/viewer/")) {
+      const answered = await handleViewer(request, response, url, signal);
+      if (answered !== false) return answered;
+    }
 
     if (request.method === "GET" && url.pathname === "/browser/state") {
       return json(
@@ -692,6 +834,7 @@ export const createService = ({ runtime, token, port = 0, profiles = null, basic
     close() {
       if (closePromise) return closePromise;
       closePromise = (async () => {
+        clearTimer(leaseTimer);
         for (const controller of activeRequests) {
           controller.abort(new DOMException("Service stopped", "AbortError"));
         }

@@ -1001,6 +1001,15 @@ var t = createTranslate({
 		"status.youControl": "You have control of the page, so this toolbar acts on it too.",
 		"status.otherControls": "Another viewer has control of the page. The toolbar works again once they hand it back.",
 		"status.agent": "Waiting for the agent action to finish",
+		"viewer.label": "Shared browser page",
+		"viewer.empty": "The page shows here once this chat's browser is open.",
+		"viewer.unsupported": "This OpenChamber cannot send the page's picture to an extension panel. Update OpenChamber to show it here.",
+		"viewer.youControl": "You're using the page. The agent can keep acting on it.",
+		"viewer.otherControls": "Someone else is using the page.",
+		"viewer.agentActive": "The agent is acting on the page.",
+		"viewer.handBack": "Hand back to agent",
+		"viewer.handBackTitle": "Tell an agent waiting for you that you're done with the page",
+		"viewer.stale": "The page changed before that input arrived, so it was not applied.",
 		"inspector.title": "Browser inspector",
 		"inspector.starting": "Starting capture",
 		"inspector.hint": "Capture starts when you open the inspector. Closing it clears captured data.",
@@ -1191,6 +1200,15 @@ var t = createTranslate({
 		"status.waiting": "Pide al agente que abra una página con openchamber_web",
 		"status.waitingTitle": "El navegador arranca con la primera acción del agente en un chat, o cuando lo abres para el chat que estás viendo.",
 		"status.youControl": "Tienes el control de la página, así que esta barra también actúa sobre ella.",
+		"viewer.label": "Página del navegador compartido",
+		"viewer.empty": "La página aparece aquí cuando se abre el navegador de este chat.",
+		"viewer.unsupported": "Este OpenChamber no puede enviar la imagen de la página a un panel de extensión. Actualiza OpenChamber para verla aquí.",
+		"viewer.youControl": "Estás usando la página. El agente puede seguir actuando en ella.",
+		"viewer.otherControls": "Otra persona está usando la página.",
+		"viewer.agentActive": "El agente está actuando en la página.",
+		"viewer.handBack": "Devolver al agente",
+		"viewer.handBackTitle": "Avisa a un agente que te espera de que ya terminaste con la página",
+		"viewer.stale": "La página cambió antes de que llegara esa entrada, así que no se aplicó.",
 		"status.otherControls": "Otra persona tiene el control de la página. La barra vuelve a funcionar cuando lo devuelva.",
 		"status.agent": "Esperando a que termine la acción del agente",
 		"inspector.title": "Inspector del navegador",
@@ -10627,10 +10645,31 @@ var frameSeqOf = (request) => {
 	const value = request.headers[SURFACE_FRAME_SEQ_HEADER];
 	return typeof value === "string" && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
 };
-var dockAccess = (request) => ({
-	viewer: request.headers["x-surface-viewer-controls"] === "1" ? viewerOf(request) : null,
-	frameSeq: frameSeqOf(request)
-});
+var dockAccess = (request, url) => {
+	if (request.headers["x-surface-viewer"] !== void 0) return {
+		viewer: request.headers["x-surface-viewer-controls"] === "1" ? viewerOf(request) : null,
+		frameSeq: frameSeqOf(request)
+	};
+	const viewer = ownViewerOf(url.searchParams.get("viewer"));
+	const frameSeq = url.searchParams.get("frameSeq");
+	return {
+		viewer,
+		frameSeq: viewer && frameSeq && /^\d+$/.test(frameSeq) && Number.isSafeInteger(Number(frameSeq)) ? Number(frameSeq) : null
+	};
+};
+var ownViewerOf = (value) => typeof value === "string" && /^viewer-[\w-]{8,120}$/.test(value) ? value : null;
+var VIEWER_LEASE_MS = 45e3;
+var VIEWER_LEASE_SWEEP_MS = 5e3;
+var packFrame = (meta, bytes) => {
+	const head = Buffer.from(JSON.stringify(meta));
+	const length = Buffer.alloc(4);
+	length.writeUInt32BE(head.length);
+	return Buffer.concat([
+		length,
+		head,
+		bytes
+	]);
+};
 var handleInspector = async (runtime, operation, request, url) => {
 	if (operation === "events") {
 		const captureId = url.searchParams.get("captureId");
@@ -10660,7 +10699,7 @@ var handleInspector = async (runtime, operation, request, url) => {
 	if (!entryId || typeof body.includeBody !== "boolean") return null;
 	return runtime.inspectorRequest(captureId, entryId, body.includeBody);
 };
-var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = null }) => {
+var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = null, now = Date.now, setTimer = setInterval, clearTimer = clearInterval }) => {
 	if (!runtime?.perform || !runtime?.close) throw new Error("createService requires a browser runtime");
 	if (typeof token !== "string" || token.length === 0) throw new Error("createService requires a bearer token");
 	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Service port must be from 0 to 65535");
@@ -10669,6 +10708,97 @@ var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = nu
 		runtime,
 		profiles
 	});
+	const viewersSeen = /* @__PURE__ */ new Map();
+	const seen = (viewer) => {
+		if (viewer) viewersSeen.set(viewer, now());
+	};
+	const sweepViewers = async () => {
+		const cutoff = now() - VIEWER_LEASE_MS;
+		for (const [viewer, at] of viewersSeen) {
+			if (at > cutoff) continue;
+			viewersSeen.delete(viewer);
+			if (runtime.state({ viewer }).viewerInControl) await runtime.surfaceControl("none");
+		}
+	};
+	const leaseTimer = setTimer(() => {
+		sweepViewers().catch(() => {});
+	}, VIEWER_LEASE_SWEEP_MS);
+	leaseTimer?.unref?.();
+	const handleViewer = async (request, response, url, signal) => {
+		if (request.method === "GET" && url.pathname === "/viewer/frame") {
+			const after = queryInteger(url, "after", 0, Number.MAX_SAFE_INTEGER);
+			const wait = queryInteger(url, "wait", 0, SURFACE_FRAME_WAIT_MS);
+			if (after === null || wait === null) return text(response, 400, "Invalid frame query\n");
+			const viewer = ownViewerOf(url.searchParams.get("viewer"));
+			seen(viewer);
+			const frame = await runtime.surfaceFrame({
+				after,
+				wait,
+				signal
+			});
+			seen(viewer);
+			if (!frame) {
+				response.writeHead(204);
+				return response.end();
+			}
+			const title = String(frame.title ?? "").slice(0, 200);
+			const bytes = packFrame({
+				seq: frame.sequence,
+				width: frame.width,
+				height: frame.height,
+				mime: frame.mime,
+				...title ? { title } : {},
+				agentActive: runtime.agentActive === true
+			}, frame.bytes);
+			response.writeHead(200, {
+				"content-type": "application/octet-stream",
+				"content-length": bytes.length
+			});
+			return response.end(bytes);
+		}
+		if (request.method === "POST" && url.pathname === "/viewer/input") {
+			const body = await readObjectBody(request);
+			const viewer = ownViewerOf(body?.viewer);
+			const parsed = viewer ? readSurfaceInputBatch(JSON.stringify({ events: body.events })) : null;
+			if (!parsed) return text(response, 400, "Invalid viewer input\n");
+			seen(viewer);
+			const frameSeq = Number.isSafeInteger(body.frameSeq) && body.frameSeq >= 0 ? body.frameSeq : null;
+			try {
+				await runtime.surfaceInput(parsed.events, {
+					viewer,
+					frameSeq
+				});
+			} catch (error) {
+				if (!/browser view changed/i.test(errorMessage(error))) throw error;
+				return json(response, 409, {
+					ok: false,
+					stale: true
+				});
+			}
+			response.writeHead(204);
+			return response.end();
+		}
+		if (request.method === "POST" && url.pathname === "/viewer/release") {
+			const viewer = ownViewerOf((await readObjectBody(request))?.viewer);
+			if (!viewer) return text(response, 400, "Invalid viewer\n");
+			if (runtime.state({ viewer }).viewerInControl) await runtime.surfaceControl("none");
+			return json(response, 200, runtime.state({ viewer }, { locale: pickLocale(url.searchParams.get("locale")) }));
+		}
+		if (request.method === "POST" && url.pathname === "/viewer/resize") {
+			const parsed = readSurfaceResizeRequest(await readBody(request));
+			if (!parsed) return text(response, 400, "Invalid viewer size\n");
+			return json(response, 200, await runtime.surfaceResize(parsed));
+		}
+		if (request.method === "GET" && url.pathname === "/viewer/clipboard") {
+			const copied = await runtime.surfaceClipboard();
+			if (!copied) {
+				response.writeHead(204);
+				return response.end();
+			}
+			return json(response, 200, { text: copied });
+		}
+		return false;
+	};
 	let listening = false;
 	let closePromise = null;
 	const handle = async (request, response, signal) => {
@@ -10728,7 +10858,11 @@ var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = nu
 				return json(response, 404, { message: errorMessage(error, locale).slice(0, 300) });
 			}
 		}
-		const access = dockAccess(request);
+		const access = dockAccess(request, url);
+		if (url.pathname.startsWith("/viewer/")) {
+			const answered = await handleViewer(request, response, url, signal);
+			if (answered !== false) return answered;
+		}
 		if (request.method === "GET" && url.pathname === "/browser/state") return json(response, 200, runtime.state(access, {
 			problems: url.searchParams.get("problems") === "1",
 			locale
@@ -11027,6 +11161,7 @@ var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = nu
 		close() {
 			if (closePromise) return closePromise;
 			closePromise = (async () => {
+				clearTimer(leaseTimer);
 				for (const controller of activeRequests) controller.abort(new DOMException("Service stopped", "AbortError"));
 				await profiles?.close();
 				await runtime.close();

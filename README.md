@@ -44,7 +44,7 @@ Ask in a chat, for example "Open https://example.com and tell me what it says." 
 ### Take over and hand back
 
 - **Taking over.** Click, type, scroll, or paste in the page and you have control; that first click also reaches the page.
-- **While you hold control**, the agent's browser actions wait. Click **Hand back to agent** when you are done.
+- **While you hold control**, the agent's browser actions wait, unless `agentTakesControl` is on in `config.json`; then the agent keeps acting. Click **Hand back to agent**, under the toolbar, when you are done: it also wakes an agent that is waiting for you. If you close OpenChamber instead, control goes back on its own after 45 seconds.
 - **Copy and paste.** Copy with Cmd/Ctrl+C or by right-clicking and choosing Copy. Double-click selects a word and triple-click a line. Paste works as usual.
 
 ### Inspect with Chrome DevTools
@@ -89,7 +89,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 - **The browser runs on the server.** So `localhost` means the server, not your laptop.
 - **Everyone with the panel sees the same browser.** It is not a privacy barrier between people sharing one OpenChamber.
 - **Sites see regular Chrome.** That is what lets Google sign-in work, and it also means sites cannot tell that an agent may be driving.
-- **Your clicks can stop waiting for the agent.** By default the page is yours until you press **Hand back to agent**. Set `"agentTakesControl": true` in `config.json` and agent actions run while you hold it, so your next click just acts on the page.
+- **Your clicks can stop blocking the agent.** By default the page is yours until you press **Hand back to agent**. Set `"agentTakesControl": true` in `config.json` and agent actions run while you hold it. This fork draws the page in its own panel instead of OpenChamber's shared surface, so OpenChamber itself never refuses the agent either.
 
 ## More
 

@@ -82,6 +82,17 @@ export const en = {
     "Another viewer has control of the page. The toolbar works again once they hand it back.",
   "status.agent": "Waiting for the agent action to finish",
 
+  "viewer.label": "Shared browser page",
+  "viewer.empty": "The page shows here once this chat's browser is open.",
+  "viewer.unsupported":
+    "This OpenChamber cannot send the page's picture to an extension panel. Update OpenChamber to show it here.",
+  "viewer.youControl": "You're using the page. The agent can keep acting on it.",
+  "viewer.otherControls": "Someone else is using the page.",
+  "viewer.agentActive": "The agent is acting on the page.",
+  "viewer.handBack": "Hand back to agent",
+  "viewer.handBackTitle": "Tell an agent waiting for you that you're done with the page",
+  "viewer.stale": "The page changed before that input arrived, so it was not applied.",
+
   "inspector.title": "Browser inspector",
   "inspector.starting": "Starting capture",
   "inspector.hint": "Capture starts when you open the inspector. Closing it clears captured data.",

@@ -101,7 +101,7 @@ By default a person who clicks the picture holds it, and an agent action waits w
 { "agentTakesControl": true }
 ```
 
-Every browser action then runs while the viewer keeps the page, and the next click simply acts on it. The panel's "You have control" line and its button belong to OpenChamber, so that line stays until the viewer hands back; the extension only stops waiting for it. OpenChamber hosts that enforce their own hand-back guard before calling the provider still refuse the action. Defaults to `false`.
+Every browser action then runs while the viewer keeps the page, and the next click simply acts on it. The panel's "You have control" line and its button belong to OpenChamber, so that line stays until the viewer hands back; the extension only stops waiting for it. This fork draws the page in its own panel rather than OpenChamber's shared surface (see [PATCHES.md](../PATCHES.md#own-viewer)), so OpenChamber holds no surface and its own hand-back guard never refuses the agent. Defaults to `false`.
 
 ## Direct WebRTC UDP
 

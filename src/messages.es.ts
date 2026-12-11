@@ -82,6 +82,16 @@ export const es: Record<keyof typeof en, string> = {
     "El navegador arranca con la primera acción del agente en un chat, o cuando lo abres para el chat que estás viendo.",
   "status.youControl":
     "Tienes el control de la página, así que esta barra también actúa sobre ella.",
+  "viewer.label": "Página del navegador compartido",
+  "viewer.empty": "La página aparece aquí cuando se abre el navegador de este chat.",
+  "viewer.unsupported":
+    "Este OpenChamber no puede enviar la imagen de la página a un panel de extensión. Actualiza OpenChamber para verla aquí.",
+  "viewer.youControl": "Estás usando la página. El agente puede seguir actuando en ella.",
+  "viewer.otherControls": "Otra persona está usando la página.",
+  "viewer.agentActive": "El agente está actuando en la página.",
+  "viewer.handBack": "Devolver al agente",
+  "viewer.handBackTitle": "Avisa a un agente que te espera de que ya terminaste con la página",
+  "viewer.stale": "La página cambió antes de que llegara esa entrada, así que no se aplicó.",
   "status.otherControls":
     "Otra persona tiene el control de la página. La barra vuelve a funcionar cuando lo devuelva.",
   "status.agent": "Esperando a que termine la acción del agente",

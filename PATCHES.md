@@ -1,6 +1,6 @@
 # Local patches
 
-An independent fork of [JosueGalRe/openchamber-server-browser](https://github.com/JosueGalRe/openchamber-server-browser), now based on upstream `v0.14.0`. The fork uses its own version with an `-agentic.N` suffix on the next patch version (`0.14.1-agentic.1`), so it sorts above the upstream release it is based on and OpenChamber can tell the two apart.
+An independent fork of [JosueGalRe/openchamber-server-browser](https://github.com/JosueGalRe/openchamber-server-browser), now based on upstream `v0.14.0`. The fork uses its own version with an `-agentic.N` suffix on the next patch version (`0.14.1-agentic.N`), so it sorts above the upstream release it is based on and OpenChamber can tell the two apart.
 
 The patches are small and sit on top of upstream's files; everything else is upstream.
 
@@ -12,9 +12,27 @@ The patches are small and sit on top of upstream's files; everything else is ups
 
 By default a viewer who clicks the picture holds it, and every agent action is refused with "The user controls the browser. Wait for them to hand control back." until they press **Hand back to agent**. With `agentTakesControl` true, agent actions run anyway, so a click stops blocking the agent and simply acts on the page.
 
-This removes the extension's own guard only. OpenChamber hosts that check the shared-surface lease themselves before calling the provider still refuse while the user holds control.
+On its own this removes only the extension's guard: with `service.surface`, OpenChamber holds the picture for the person and refuses the agent's actions before they reach the extension. The own viewer below removes that too.
 
 Changed in `src/config.js`, `src/main.js`, `src/browser-manager.js`, `src/browser-runtime.js`, with tests in `test/config.test.js` and `test/browser-manager.test.js`.
+
+## Own viewer
+
+The manifest drops `service.surface` (and `panel.dock` and `panel.size`, which only go with it). The panel draws the page itself: `src/frames/viewer.tsx` puts a canvas under the dock and talks to the service through the host's `serviceRequest`:
+
+| Route                                 | What it does                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /viewer/frame?after&wait&viewer` | Long poll for the next frame, as bytes: a 4-byte big-endian length, that much JSON (`seq`, `width`, `height`, `mime`, `title`, `agentActive`), then the JPEG |
+| `POST /viewer/input`                  | `{ viewer, frameSeq, events }`, the host's `SurfaceInputEvent`s; the first click, key, wheel or paste takes control for that viewer                          |
+| `POST /viewer/release`                | `{ viewer }`: **Hand back to agent**, which counts a handback and wakes a `server-browser/handback` wait                                                     |
+| `POST /viewer/resize`                 | `{ width, height }` in device pixels                                                                                                                         |
+| `GET /viewer/clipboard`               | What Cmd/Ctrl+C copied, which the panel writes with `host.writeClipboard`                                                                                    |
+
+Every dock request carries `viewer` and `frameSeq` in its query, standing in for the headers the host set for its own viewer. A panel that stops polling for 45 s (`VIEWER_LEASE_MS`) gives control back, as a closed host viewer did.
+
+OpenChamber keeps no surface session for the extension, so its guard (`userControls` in the host's browser-control provider) is always false and never refuses the agent. With `agentTakesControl`, the agent acts while a person holds the page; without it the extension's own guard makes the agent wait until **Hand back to agent**, as upstream does. It needs an OpenChamber whose frames offer `features.serviceBytes`; older ones show a notice in place of the picture. Touch: a tap clicks and a drag scrolls; typing on a phone goes through the dock's keyboard button as before.
+
+Changed in `package.json`, `panel/index.html`, `src/service.js`, `src/frames/dock-main.tsx`, `src/frames/dock.tsx`, `src/frames/service.ts`, the new `src/frames/viewer.tsx` and `src/frames/viewer-bridge.ts`, and the messages, with tests in `test/viewer.test.js` and `src/frames/frames.test.tsx`.
 
 ## idleMinutes 0 and keepRunning
 

@@ -22,6 +22,7 @@ import {
   StopIcon,
 } from "./icons.tsx";
 import { errorFromBody, withLocale } from "./service.ts";
+import { publishControl } from "./viewer-bridge.ts";
 
 type PageTab = { id: string; url: string; title: string; isLoading: boolean; active: boolean };
 type Viewport = {
@@ -193,6 +194,18 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
   const viewport = (): Viewport | null => selected()?.viewport ?? null;
   const dialog = createMemo(() => selected()?.dialog ?? null, { equals: sameJson });
   const inControl = (): boolean => state()?.viewerInControl === true && Boolean(selected());
+  // Agentic fork: the panel's own picture shows who holds control from this state.
+  createEffect(
+    () => {
+      const current = state();
+      return current
+        ? { controller: current.controller, viewerInControl: current.viewerInControl }
+        : null;
+    },
+    (control) => {
+      if (control) publishControl(control);
+    },
+  );
 
   const status = createMemo(() => {
     const current = state();

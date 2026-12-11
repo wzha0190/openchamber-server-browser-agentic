@@ -12,6 +12,8 @@ import { setLocale } from "../shared/i18n.ts";
 import { Dock } from "./dock.tsx";
 import { Inspector } from "./inspector.tsx";
 import { followHostLocale } from "./locale.ts";
+import { Viewer } from "./viewer.tsx";
+import { publishControl } from "./viewer-bridge.ts";
 
 type Answer = { status: number; body: string } | undefined;
 
@@ -332,6 +334,44 @@ describe("the inspector", () => {
     expect(asked.findLast((request) => request.path === "/inspector/request")?.query?.locale).toBe(
       "es",
     );
+    expect(seen).toEqual([]);
+  });
+});
+
+// Agentic fork: the panel draws the page's picture itself.
+describe("the viewer", () => {
+  it("says who holds the page, and hands it back for the viewer that holds it", async () => {
+    const seen = diagnostics();
+    const { host, speak, asked } = connect((request) =>
+      request.path === "/viewer/frame" ? { status: 204, body: "" } : json(browserState()),
+    );
+    const root = mount(() => <Viewer host={host} />);
+    // The fake host offers no serviceBytes, as an older OpenChamber would.
+    expect(root.querySelector(".viewer-empty")?.textContent).toContain("cannot send");
+
+    publishControl({ controller: "user", viewerInControl: true });
+    flush();
+    expect(root.querySelector(".viewer-message")?.textContent).toBe(
+      "You're using the page. The agent can keep acting on it.",
+    );
+    const handBack = root.querySelector<HTMLButtonElement>(".viewer-hand-back");
+    expect(handBack?.textContent).toBe("Hand back to agent");
+    handBack?.click();
+    await vi.waitFor(() => expect(posted(asked, "/viewer/release")).toHaveLength(1));
+    const [release] = posted(asked, "/viewer/release") as { viewer: string }[];
+    expect(release?.viewer).toMatch(/^viewer-[0-9a-f]{32}$/);
+
+    publishControl({ controller: "user", viewerInControl: false });
+    flush();
+    expect(root.querySelector(".viewer-hand-back")).toBeNull();
+    speak("es-SV");
+    expect(root.querySelector(".viewer-message")?.textContent).toBe(
+      "Otra persona está usando la página.",
+    );
+
+    publishControl({ controller: "none", viewerInControl: false });
+    flush();
+    expect(root.querySelector<HTMLElement>(".viewer-bar")?.hidden).toBe(true);
     expect(seen).toEqual([]);
   });
 });
