@@ -17,6 +17,8 @@ test("defaults to no private origin grants", () => {
     agentTakesControl: false,
     allowDirectWebRtcUdp: false,
     projectProfiles: true,
+    allowLanAddresses: true,
+    restoreTabs: true,
     extensions: [],
     idleMinutes: 0,
     maxScopes: null,

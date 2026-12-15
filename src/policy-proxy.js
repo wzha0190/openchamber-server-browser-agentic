@@ -318,7 +318,7 @@ export const createPolicyProxy = (policy = {}) => {
           origin: originOf(request.url),
           grantable: decision.grantable,
           configPath: policy.configPath,
-          discoverDevServers: Boolean(policy.devServerGrants),
+          discoverDevServers: policy.discoverDevServers ?? Boolean(policy.devServerGrants),
         });
       }
       if (decision.url.protocol !== "http:")

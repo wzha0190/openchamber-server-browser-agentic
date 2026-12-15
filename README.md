@@ -59,7 +59,7 @@ Server Browser is a tab of the workspace panel, next to Work status, Git, and Fi
 
 ### Open a local development server
 
-Local and private addresses, such as `localhost:3000` or `192.168.1.20`, are blocked by default. To allow yours, create a `config.json` in the extension's installed folder; the blocked-address page shows its exact path:
+LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, any port) are allowed by default in this fork; set `"allowLanAddresses": false` to block them. Loopback addresses such as `localhost:3000` stay blocked until you allow them. To allow yours, create a `config.json` in the extension's installed folder; the blocked-address page shows its exact path:
 
 ```json
 {
@@ -67,7 +67,7 @@ Local and private addresses, such as `localhost:3000` or `192.168.1.20`, are blo
 }
 ```
 
-Or add `"discoverDevServers": true` to allow any development server running on the server. Restart the extension after editing the file. [Configuration](docs/configuration.md) covers the other options and what each one allows.
+Or add `"discoverDevServers": true` to allow any development server running on the server. Access changes apply to the next page load without restarting the extension. [Configuration](docs/configuration.md) covers the other options and what each one allows.
 
 ## Troubleshooting
 
@@ -84,7 +84,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 
 ## Good to know
 
-- **Sign-ins persist by default.** [Project profiles](docs/configuration.md#keeping-sign-ins-per-project) retain cookie-based sign-ins across extension restarts and share them among chats in the same project. Tabs and live connections still close on restart.
+- **Sign-ins persist by default.** [Project profiles](docs/configuration.md#keeping-sign-ins-per-project) retain cookie-based sign-ins across extension restarts and share them among chats in the same project. Each chat's open tabs are saved and reopened when the extension or OpenChamber restarts (`"restoreTabs": false` turns it off); live connections such as a KVM stream reconnect when the page reloads.
 - **Idle browsers stay open by default.** Up to four chats can have a browser at once. At that limit close an existing browser before opening another, or change `maxScopes` in `config.json`. Set a positive `idleMinutes` to allow automatic cleanup again.
 - **The browser runs on the server.** So `localhost` means the server, not your laptop.
 - **Everyone with the panel sees the same browser.** It is not a privacy barrier between people sharing one OpenChamber.

@@ -157,6 +157,7 @@ export const createProjectProfiles = ({
             grants,
             configPath,
             devServerGrants: devServers ? () => devServers.grants() : null,
+        discoverDevServers: devServers?.discovering ?? false,
           }),
         };
         projects.set(id, entry);

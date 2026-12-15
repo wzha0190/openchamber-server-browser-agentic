@@ -12,9 +12,11 @@ import { createBrowserRuntime } from "./browser-runtime.js";
 import { removeAbandonedProfiles } from "./chrome-process.js";
 import { loadConfig } from "./config.js";
 import { createDevServerScanner } from "./dev-servers.js";
+import { createLiveGrants } from "./live-grants.js";
 import { setUpProjectProfiles } from "./project-profiles.js";
 import { createService } from "./service.js";
 import { createSessionMarks } from "./session-marks.js";
+import { createTabRestore } from "./tab-restore.js";
 
 const readPort = (value) => {
   const port = Number(value);
@@ -34,7 +36,12 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
   if (!runtime) await removeAbandonedProfiles();
   // One scanner serves every scope; it caches the listener table briefly.
-  const devServers = config.discoverDevServers ? createDevServerScanner() : null;
+  // Agentic fork: grants follow config.json without a reload, and LAN
+  // addresses are allowed unless allowLanAddresses is false.
+  const devServers = createLiveGrants({
+    config,
+    scanner: config.discoverDevServers ? createDevServerScanner() : null,
+  });
   // Outside OpenChamber, as in tests, there is no host to call back.
   const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV]
     ? createSessionMarks({ host: createServiceHost({ env }) })
@@ -85,6 +92,16 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
   });
   const address = await service.listen();
   if (address) basicAuth.setIntakeBase(`http://${address.host}:${address.port}`);
+  if (!runtime && config.restoreTabs) {
+    const tabs = createTabRestore({ runtime: browserRuntime, dataDir: env[OPENCHAMBER_SERVICE_DATA_DIR] });
+    const close = service.close.bind(service);
+    service.close = () => {
+      tabs.stop();
+      return close();
+    };
+    // In the background: the host waits for the service to answer, not for pages to load.
+    void tabs.restore().finally(() => tabs.start());
+  }
   return service;
 };
 

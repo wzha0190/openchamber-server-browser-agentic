@@ -136,6 +136,11 @@ export const parseConfig = (value) => {
   if (value.noSandbox !== undefined && typeof value.noSandbox !== "boolean") {
     throw new Error("config.noSandbox must be true or false");
   }
+  for (const key of ["allowLanAddresses", "restoreTabs"]) {
+    if (value[key] !== undefined && typeof value[key] !== "boolean") {
+      throw new Error(`config.${key} must be true or false`);
+    }
+  }
   if (value.projectProfiles !== undefined && typeof value.projectProfiles !== "boolean") {
     throw new Error("config.projectProfiles must be true or false");
   }
@@ -174,6 +179,8 @@ export const parseConfig = (value) => {
     agentTakesControl: value.agentTakesControl === true,
     allowDirectWebRtcUdp: value.allowDirectWebRtcUdp === true,
     projectProfiles: value.projectProfiles !== false,
+    allowLanAddresses: value.allowLanAddresses !== false,
+    restoreTabs: value.restoreTabs !== false,
     extensions: Object.freeze(
       (value.extensions ?? []).map((entry) => (typeof entry === "string" ? entry.trim() : entry)),
     ),

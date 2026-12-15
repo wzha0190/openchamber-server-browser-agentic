@@ -8291,7 +8291,7 @@ var createPolicyProxy = (policy = {}) => {
 				origin: originOf(request.url),
 				grantable: decision.grantable,
 				configPath: policy.configPath,
-				discoverDevServers: Boolean(policy.devServerGrants)
+				discoverDevServers: policy.discoverDevServers ?? Boolean(policy.devServerGrants)
 			});
 			if (decision.url.protocol !== "http:") return denyHttp(response, "Plain proxy requests must use HTTP");
 			const headers = {
@@ -8476,6 +8476,7 @@ var parseConfig = (value) => {
 	if (value.allowedDomains !== void 0 && !Array.isArray(value.allowedDomains)) throw new Error("config.allowedDomains must be an array");
 	if (value.discoverDevServers !== void 0 && typeof value.discoverDevServers !== "boolean") throw new Error("config.discoverDevServers must be true or false");
 	if (value.noSandbox !== void 0 && typeof value.noSandbox !== "boolean") throw new Error("config.noSandbox must be true or false");
+	for (const key of ["allowLanAddresses", "restoreTabs"]) if (value[key] !== void 0 && typeof value[key] !== "boolean") throw new Error(`config.${key} must be true or false`);
 	if (value.projectProfiles !== void 0 && typeof value.projectProfiles !== "boolean") throw new Error("config.projectProfiles must be true or false");
 	if (value.extensions !== void 0 && !Array.isArray(value.extensions)) throw new Error("config.extensions must be an array of extension folder paths");
 	const idleMinutes = value.idleMinutes === void 0 || value.idleMinutes === 0 ? 0 : parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
@@ -8497,6 +8498,8 @@ var parseConfig = (value) => {
 		agentTakesControl: value.agentTakesControl === true,
 		allowDirectWebRtcUdp: value.allowDirectWebRtcUdp === true,
 		projectProfiles: value.projectProfiles !== false,
+		allowLanAddresses: value.allowLanAddresses !== false,
+		restoreTabs: value.restoreTabs !== false,
 		extensions: Object.freeze((value.extensions ?? []).map((entry) => typeof entry === "string" ? entry.trim() : entry)),
 		idleMinutes,
 		maxScopes
@@ -9033,7 +9036,8 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			...domainGrants(allowedDomains)
 		],
 		configPath,
-		devServerGrants: devServers ? () => devServers.grants() : null
+		devServerGrants: devServers ? () => devServers.grants() : null,
+		discoverDevServers: devServers?.discovering ?? false
 	});
 	const shutdownController = new AbortController();
 	const tabs = /* @__PURE__ */ new Map();
@@ -10058,6 +10062,52 @@ var createDevServerScanner = ({ platform = process.platform, spawn: spawn$2 = sp
 		return grants;
 	} };
 };
+// src/live-grants.js
+var LAN_BLOCK = new net.BlockList();
+for (const [network, prefix] of [
+	["10.0.0.0", 8],
+	["172.16.0.0", 12],
+	["192.168.0.0", 16]
+]) LAN_BLOCK.addSubnet(network, prefix, "ipv4");
+var LAN_GRANT = Object.freeze({
+	block: LAN_BLOCK,
+	ports: Object.freeze([[1, 65535]])
+});
+var grantsOf = (config) => [
+	...config.allowLanAddresses ? [LAN_GRANT] : [],
+	...originGrants(config.allowedOrigins),
+	...networkGrants(config.allowedNetworks),
+	...domainGrants(config.allowedDomains)
+];
+var createLiveGrants = ({ config, scanner = null, log = console.error }) => {
+	let stamp = null;
+	let current = grantsOf(config);
+	const refresh = () => {
+		if (!config.configPath) return;
+		let next;
+		try {
+			const stat = fs.statSync(config.configPath);
+			next = `${stat.mtimeMs}:${stat.size}`;
+		} catch {
+			next = "missing";
+		}
+		if (next === stamp) return;
+		stamp = next;
+		try {
+			const raw = next === "missing" ? "{}" : fs.readFileSync(config.configPath, "utf8");
+			current = grantsOf(parseConfig(JSON.parse(raw)));
+		} catch (error) {
+			log(`Kept the previous access grants: ${error instanceof Error ? error.message : error}`);
+		}
+	};
+	return {
+		discovering: Boolean(scanner),
+		async grants() {
+			refresh();
+			return scanner ? [...current, ...await scanner.grants()] : current;
+		}
+	};
+};
 // src/project-profiles.js
 var realPath = (directory) => {
 	try {
@@ -10160,7 +10210,8 @@ var createProjectProfiles = ({ root, chromePath = null, extensions = [], noSandb
 					proxy: createPolicyProxy({
 						grants,
 						configPath,
-						devServerGrants: devServers ? () => devServers.grants() : null
+						devServerGrants: devServers ? () => devServers.grants() : null,
+						discoverDevServers: devServers?.discovering ?? false
 					})
 				};
 				projects.set(id, entry);
@@ -11203,6 +11254,92 @@ var createSessionMarks = ({ host }) => {
 		return queue;
 	} };
 };
+// src/tab-restore.js
+var FILE = "open-tabs.json";
+var SAVE_EVERY_MS = 3e3;
+var MAX_TABS = 12;
+var restorable = (url) => {
+	try {
+		const { protocol } = new URL(url);
+		return protocol === "http:" || protocol === "https:";
+	} catch {
+		return false;
+	}
+};
+var snapshotTabs = (state) => state.scopes.map((scope) => ({
+	directory: scope.directory,
+	sessionId: scope.sessionId,
+	tabs: [...scope.tabs ?? []].sort((a, b) => Number(b.active) - Number(a.active)).map((tab) => tab.url).filter(restorable).slice(0, MAX_TABS)
+})).filter((scope) => scope.tabs.length > 0);
+var createTabRestore = ({ runtime, dataDir, log = console.error, setTimer = setInterval, clearTimer = clearInterval }) => {
+	const file = typeof dataDir === "string" && path.isAbsolute(dataDir) ? path.join(dataDir, FILE) : null;
+	let written = null;
+	let timer = null;
+	let stopped = false;
+	const save = () => {
+		if (!file || stopped) return;
+		const text = JSON.stringify({
+			version: 1,
+			scopes: snapshotTabs(runtime.state())
+		});
+		if (text === written) return;
+		try {
+			fs.mkdirSync(path.dirname(file), {
+				recursive: true,
+				mode: 448
+			});
+			const temporary = `${file}.${process.pid}.tmp`;
+			fs.writeFileSync(temporary, text, { mode: 384 });
+			fs.renameSync(temporary, file);
+			written = text;
+		} catch (error) {
+			log(`Could not save open tabs: ${error instanceof Error ? error.message : error}`);
+		}
+	};
+	const read = () => {
+		if (!file) return [];
+		try {
+			const value = JSON.parse(fs.readFileSync(file, "utf8"));
+			return Array.isArray(value?.scopes) ? value.scopes : [];
+		} catch {
+			return [];
+		}
+	};
+	return {
+		async restore() {
+			const saved = read();
+			for (const scope of saved) {
+				if (stopped) return;
+				const context = {
+					directory: scope.directory,
+					sessionId: scope.sessionId
+				};
+				if (typeof context.directory !== "string" || typeof context.sessionId !== "string") continue;
+				const urls = Array.isArray(scope.tabs) ? scope.tabs.filter(restorable).slice(0, MAX_TABS) : [];
+				for (const url of urls) {
+					if (stopped) return;
+					try {
+						await runtime.perform("browser.open", { url }, AbortSignal.timeout(4e4), context);
+					} catch (error) {
+						log(`Could not reopen a saved tab: ${error instanceof Error ? error.message : error}`);
+					}
+				}
+			}
+		},
+		start() {
+			if (!file || timer) return;
+			timer = setTimer(save, SAVE_EVERY_MS);
+			timer?.unref?.();
+		},
+		stop() {
+			save();
+			stopped = true;
+			if (timer) clearTimer(timer);
+			timer = null;
+		},
+		save
+	};
+};
 // src/main.js
 var readPort = (value) => {
 	const port = Number(value);
@@ -11217,7 +11354,10 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 		configPath
 	});
 	if (!runtime) await removeAbandonedProfiles();
-	const devServers = config.discoverDevServers ? createDevServerScanner() : null;
+	const devServers = createLiveGrants({
+		config,
+		scanner: config.discoverDevServers ? createDevServerScanner() : null
+	});
 	const marks = env["OPENCHAMBER_HOST_CALLBACK_URL"] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
 	const profiles = await setUpProjectProfiles({
 		config,
@@ -11236,23 +11376,24 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 		basicAuth: basicAuth.enabled ? basicAuth.scope() : null,
 		authCommand
 	});
-	const service = createService({
-		runtime: runtime ?? createBrowserManager({
-			createRuntime: profiles ? (context) => createBrowserRuntime({
-				...config,
-				devServers,
-				...auth(),
-				profile: profiles.acquire(context.directory)
-			}) : () => createBrowserRuntime({
-				...config,
-				devServers,
-				...auth()
-			}),
-			...marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {},
-			idleMs: config.idleMinutes * 6e4,
-			agentTakesControl: config.agentTakesControl,
-			...config.maxScopes ? { maxScopes: config.maxScopes } : {}
+	const browserRuntime = runtime ?? createBrowserManager({
+		createRuntime: profiles ? (context) => createBrowserRuntime({
+			...config,
+			devServers,
+			...auth(),
+			profile: profiles.acquire(context.directory)
+		}) : () => createBrowserRuntime({
+			...config,
+			devServers,
+			...auth()
 		}),
+		...marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {},
+		idleMs: config.idleMinutes * 6e4,
+		agentTakesControl: config.agentTakesControl,
+		...config.maxScopes ? { maxScopes: config.maxScopes } : {}
+	});
+	const service = createService({
+		runtime: browserRuntime,
 		token,
 		port: readPort(env.OPENCHAMBER_SERVICE_PORT),
 		profiles,
@@ -11260,6 +11401,18 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 	});
 	const address = await service.listen();
 	if (address) basicAuth.setIntakeBase(`http://${address.host}:${address.port}`);
+	if (!runtime && config.restoreTabs) {
+		const tabs = createTabRestore({
+			runtime: browserRuntime,
+			dataDir: env[OPENCHAMBER_SERVICE_DATA_DIR]
+		});
+		const close = service.close.bind(service);
+		service.close = () => {
+			tabs.stop();
+			return close();
+		};
+		tabs.restore().finally(() => tabs.start());
+	}
 	return service;
 };
 var real = (value) => {

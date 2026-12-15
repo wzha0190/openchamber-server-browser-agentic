@@ -118,6 +118,7 @@ export const createBrowserRuntime = ({
         ],
         configPath,
         devServerGrants: devServers ? () => devServers.grants() : null,
+        discoverDevServers: devServers?.discovering ?? false,
       });
   const shutdownController = new AbortController();
   const tabs = new Map();

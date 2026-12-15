@@ -2,7 +2,7 @@
 
 Configuration lives in `config.json` in the extension's installed folder. When the shared browser blocks an address, the page it shows gives that file's exact path. Copy `config.example.json` to start.
 
-- **Restart after editing.** Changes apply when the extension restarts.
+- **Access changes apply live.** `allowedOrigins`, `allowedNetworks`, `allowedDomains` and `allowLanAddresses` are reread on the next request, so adding an address needs no restart. Other settings, and removing an address that was listed at start, apply when the extension restarts.
 - **Back it up.** The file is excluded from Git and from the package, so keep a copy before reinstalling or updating.
 - **Folder installs.** For a folder installation, clone this repository, configure it, and install its absolute path through OpenChamber's extension settings.
 
@@ -24,6 +24,18 @@ Origin grants work as follows:
 - A page that loads assets from, or calls, another private origin needs that origin allowed too.
 
 `localhost` means the machine running the extension, so an SSH-forwarded port must be reachable there.
+
+## LAN addresses
+
+This fork allows every private IPv4 LAN address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) on every port by default. Loopback, link-local, cloud metadata and CGNAT addresses stay blocked. A name that resolves into a LAN range is allowed too, so any page the browser opens can reach your LAN. To require explicit entries again:
+
+```json
+{ "allowLanAddresses": false }
+```
+
+## Reopening tabs after a restart
+
+Each chat's open http(s) tabs, up to 12, are written to `open-tabs.json` in the service's data folder every few seconds and reopened when the service starts, the one that was active first. With project profiles the pages come back signed in. Pages load again, so unsaved form input and live streams start over. Turn it off with `{ "restoreTabs": false }`.
 
 ## Private networks
 

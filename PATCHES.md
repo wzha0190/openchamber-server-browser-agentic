@@ -44,6 +44,10 @@ These are the fork defaults. A browser stays open while idle and cannot be evict
 
 Changed in `src/config.js`, `src/main.js`, `src/browser-manager.js` and `package.json`, with tests.
 
+## LAN access, live grants and tab restore
+
+`allowLanAddresses` (default true) allows every private IPv4 LAN range on every port. Access grants are reread from `config.json` on each request (`src/live-grants.js`), so adding an address needs no reload. `restoreTabs` (default true) saves each chat's open tabs and reopens them when the service starts (`src/tab-restore.js`). Tests in `test/live-grants.test.js` and `test/tab-restore.test.js`.
+
 ## allowDirectWebRtcUdp
 
 ```json
