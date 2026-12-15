@@ -1,5 +1,6 @@
 import type {
   GuestServiceRequest,
+  GuestSessionsSnapshot,
   HostClient,
   HostReadyContext,
   SessionSnapshot,
@@ -41,6 +42,25 @@ const connect = (answer: (request: GuestServiceRequest) => Answer) => {
     },
     onSession: (listener) => {
       listener({ id: "ses_1", title: "Checkout bug" } as SessionSnapshot);
+      return () => {};
+    },
+    // The `sessions` approval's snapshots: one project, whose chats have titles.
+    onProjects: async (listener) => {
+      listener({
+        kind: "projects",
+        state: "ready",
+        projects: [{ id: "p1", name: "repo", directory: "/repo" }],
+      });
+      return () => {};
+    },
+    onSessions: async (projectId, listener) => {
+      listener({
+        kind: "sessions",
+        projectId,
+        state: "ready",
+        coverage: [],
+        sessions: [{ id: "ses_2", title: "Deploy console" }],
+      } as unknown as GuestSessionsSnapshot);
       return () => {};
     },
     serviceRequest: (async (request: GuestServiceRequest) => {
@@ -139,6 +159,33 @@ const browserState = (overrides: object = {}, scopeOverrides: object = {}) => ({
 });
 
 describe("the dock", () => {
+  it("names each browser in the session picker by its chat's title", async () => {
+    const seen = diagnostics();
+    const second = { ...scope, id: '["/repo","ses_2"]', sessionId: "ses_2" };
+    const third = {
+      ...scope,
+      id: '["/other","ses_unknown_chat"]',
+      directory: "/other",
+      sessionId: "ses_unknown_chat",
+    };
+    const { host } = connect((request) =>
+      request.path === "/browser/state"
+        ? json(browserState({ scopes: [scope, second, third] }))
+        : json({}),
+    );
+    const root = mount((frame) => <Dock host={host} root={frame} />);
+    const options = () =>
+      [...root.querySelectorAll(".scope-select option")].map((option) => option.textContent);
+    await vi.waitFor(() =>
+      expect(options()).toEqual([
+        "Checkout bug · repo",
+        "Deploy console · repo",
+        "other · ses_unknown_…",
+      ]),
+    );
+    expect(seen).toEqual([]);
+  });
+
   it("draws the chat's browser, and redraws it in OpenChamber's language when that changes", async () => {
     const seen = diagnostics();
     const { host, speak, asked } = connect((request) =>

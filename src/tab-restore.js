@@ -39,7 +39,8 @@ export const createTabRestore = ({
   setTimer = setInterval,
   clearTimer = clearInterval,
 }) => {
-  const file = typeof dataDir === "string" && path.isAbsolute(dataDir) ? path.join(dataDir, FILE) : null;
+  const file =
+    typeof dataDir === "string" && path.isAbsolute(dataDir) ? path.join(dataDir, FILE) : null;
   let written = null;
   let timer = null;
   let stopped = false;
@@ -78,8 +79,11 @@ export const createTabRestore = ({
       for (const scope of saved) {
         if (stopped) return;
         const context = { directory: scope.directory, sessionId: scope.sessionId };
-        if (typeof context.directory !== "string" || typeof context.sessionId !== "string") continue;
-        const urls = Array.isArray(scope.tabs) ? scope.tabs.filter(restorable).slice(0, MAX_TABS) : [];
+        if (typeof context.directory !== "string" || typeof context.sessionId !== "string")
+          continue;
+        const urls = Array.isArray(scope.tabs)
+          ? scope.tabs.filter(restorable).slice(0, MAX_TABS)
+          : [];
         // The first lands in the new browser's blank tab, so the tab that was
         // active is the one shown again; the rest open behind it.
         for (const url of urls) {

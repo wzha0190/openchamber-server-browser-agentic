@@ -92,9 +92,19 @@ const parseState = (body: string): BrowserState => {
 // Sizes in pixels, as DevTools writes them: no thousands separator.
 const pixels = (value: number): string => formatNumber(value, { useGrouping: false });
 
-const scopeLabel = (scope: { directory?: string; sessionId?: string }): string => {
+// Agentic fork: a chat's title names its browser; the session ID only when the
+// title is unknown (no `sessions` approval, or a chat the host has not loaded).
+const CHAT_TITLE_MAX = 48;
+const scopeLabel = (
+  scope: { directory?: string; sessionId?: string },
+  title?: string | null,
+): string => {
   const parts = (scope.directory ?? "").split(/[\\/]/).filter(Boolean);
   const directory = parts.at(-1) ?? t("dock.project");
+  if (title) {
+    const chat = title.length > CHAT_TITLE_MAX ? `${title.slice(0, CHAT_TITLE_MAX - 1)}…` : title;
+    return `${chat} · ${directory}`;
+  }
   const session = scope.sessionId ?? "unknown";
   return `${directory} · ${session.length > 12 ? `${session.slice(0, 12)}…` : session}`;
 };
@@ -149,6 +159,10 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
   // action and follows it when the user switches chats.
   const [chatDirectory, setChatDirectory] = createSignal<string | null>(null);
   const [chatSession, setChatSession] = createSignal<SessionSnapshot | null>(null);
+  const [sessionTitles, setSessionTitles] = createSignal<Record<string, string>>(
+    {},
+    { equals: sameJson },
+  );
   const [typingOpen, setTypingOpen] = createSignal(false);
 
   let tabStripRow!: HTMLDivElement;
@@ -185,6 +199,12 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
       ? { directory, sessionId: session.id, title: session.title || session.id }
       : null;
   };
+  const chatTitle = (scope: { sessionId?: string }): string | null => {
+    const id = scope.sessionId;
+    if (!id) return null;
+    const chat = chatSession();
+    return sessionTitles()[id] || (chat?.id === id ? chat.title : null) || null;
+  };
   const scopeForChat = (chat: ReturnType<typeof currentChat>): Scope | null =>
     chat
       ? (scopes().find(
@@ -211,7 +231,7 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
     const current = state();
     const scope = selected();
     const notice = current?.notice
-      ? `${scopeLabel(current.notice)}: ${current.notice.message}`
+      ? `${scopeLabel(current.notice, chatTitle(current.notice))}: ${current.notice.message}`
       : null;
     const error =
       commandError() || serviceError() || notice || scope?.nativeSelectCompatibilityError || null;
@@ -594,7 +614,38 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
       void refresh();
       timer = setInterval(() => void refresh(), 1_000);
     });
+    // Chat titles for the session picker, from every project the host knows.
+    // Refused without the `sessions` approval, and then the picker shows IDs.
+    let disposed = false;
+    const titles: Record<string, string> = {};
+    const stops: (() => void)[] = [];
+    const watched = new Set<string>();
+    const keep = (stop: () => void) => {
+      if (disposed) stop();
+      else stops.push(stop);
+    };
+    // A host whose SDK predates workspace subscriptions has no onProjects.
+    const watchProjects: HostClient["onProjects"] | undefined = props.host.onProjects;
+    watchProjects
+      ?.call(props.host, (snapshot) => {
+        // Well under the host's 32 subscriptions per frame.
+        for (const project of snapshot.projects.slice(0, 24)) {
+          if (watched.has(project.id)) continue;
+          watched.add(project.id);
+          props.host
+            .onSessions(project.id, (sessions) => {
+              for (const session of sessions.sessions) {
+                if (session.title) titles[session.id] = session.title;
+              }
+              setSessionTitles({ ...titles });
+            })
+            .then(keep, () => watched.delete(project.id));
+        }
+      })
+      .then(keep, () => {});
     return () => {
+      disposed = true;
+      for (const stop of stops.splice(0)) stop();
       stopReady();
       stopSession();
       stopDirectory();
@@ -627,7 +678,8 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
     const scope = selected();
     if (!scope) return "";
     const page = scope.title || (scope.url === "about:blank" ? "" : scope.url);
-    return `${page ? `${page} — ` : ""}${scope.directory} · ${scope.sessionId}`;
+    const chat = chatTitle(scope);
+    return `${chat ? `${chat} — ` : ""}${page ? `${page} — ` : ""}${scope.directory} · ${scope.sessionId}`;
   };
 
   return (
@@ -650,7 +702,11 @@ export const Dock = (props: { host: HostClient; root: HTMLElement }): JSX.Elemen
           }}
         >
           <For each={scopes()} keyed={(scope) => scope.id}>
-            {(scope) => <option value={scope().id}>{scopeLabel(scope())}</option>}
+            {(scope) => (
+              <option value={scope().id} title={`${scope().directory} · ${scope().sessionId}`}>
+                {scopeLabel(scope(), chatTitle(scope()))}
+              </option>
+            )}
           </For>
         </select>
         <span class="divider" aria-hidden="true" />

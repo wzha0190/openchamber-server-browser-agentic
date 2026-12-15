@@ -29,7 +29,10 @@ test("applies config.json changes without a restart and keeps the last good gran
   const { config, configPath } = setup({ allowLanAddresses: false });
   const live = createLiveGrants({ config, log: () => {} });
   assert.equal(await allowed(live, "https://10.0.0.140/"), false);
-  fs.writeFileSync(configPath, JSON.stringify({ allowLanAddresses: false, allowedOrigins: ["https://10.0.0.140"] }));
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ allowLanAddresses: false, allowedOrigins: ["https://10.0.0.140"] }),
+  );
   fs.utimesSync(configPath, new Date(), new Date(Date.now() + 5_000));
   assert.equal(await allowed(live, "https://10.0.0.140/"), true);
   fs.writeFileSync(configPath, "{ broken");
