@@ -18,7 +18,7 @@ Upstream is built for short, supervised sessions. This fork keeps browser sessio
 | **Viewer** | OpenChamber's shared surface | The extension's own viewer, so OpenChamber never locks the agent out |
 | **Agent control** | Waits for **Hand back to agent** | Same by default; with `"agentTakesControl": true` the agent acts while you hold the page |
 | **Session picker** | Project and session ID | Chat title and project (needs the `sessions` approval) |
-| **WebRTC consoles** | UDP through the proxy only | Optional direct UDP (`allowDirectWebRtcUdp`) |
+| **WebRTC consoles** | UDP through the proxy only, so JetKVM fails | Direct LAN UDP (`allowDirectWebRtcUdp`) |
 
 Every default can be turned off in `config.json`. Allowing LAN addresses means any page open in the browser can reach your LAN, so set `"allowLanAddresses": false` where that matters.
 

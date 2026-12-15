@@ -500,7 +500,7 @@ export const createChromeProcess = ({
         "--disable-blink-features=AutomationControlled",
         ...userAgent,
         `--webrtc-ip-handling-policy=${
-          allowDirectWebRtcUdp ? "default_public_interface_only" : "disable_non_proxied_udp"
+          allowDirectWebRtcUdp ? "default_public_and_private_interfaces" : "disable_non_proxied_udp"
         }`,
         "--remote-debugging-port=0",
         "--remote-debugging-address=127.0.0.1",

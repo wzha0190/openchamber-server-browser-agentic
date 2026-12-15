@@ -117,7 +117,7 @@ Every browser action then runs while the viewer keeps the page, and the next cli
 
 ## Direct WebRTC UDP
 
-Chrome normally sends WebRTC only through the proxy, which blocks UDP. Remote consoles that stream over WebRTC, such as JetKVM, then fail. `"allowDirectWebRtcUdp": true` switches Chrome to `--webrtc-ip-handling-policy=default_public_interface_only`, so WebRTC may use UDP directly from the server's default interface, outside the egress policy. Defaults to `false`.
+Chrome normally sends WebRTC only through the proxy, which blocks UDP. Remote consoles that stream over WebRTC, such as JetKVM, then fail. This fork sets `"allowDirectWebRtcUdp"` to `true` by default, which starts Chrome with `--webrtc-ip-handling-policy=default_public_and_private_interfaces`, so WebRTC may use UDP directly over the server's LAN interfaces, outside the egress policy. Set it to `false` to send WebRTC through the proxy only.
 
 ## HTTP authentication
 

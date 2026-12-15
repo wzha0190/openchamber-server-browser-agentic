@@ -181,7 +181,8 @@ export const parseConfig = (value) => {
     discoverDevServers: value.discoverDevServers === true,
     noSandbox: value.noSandbox === true,
     agentTakesControl: value.agentTakesControl === true,
-    allowDirectWebRtcUdp: value.allowDirectWebRtcUdp === true,
+    // Agentic fork: on by default so LAN WebRTC consoles such as JetKVM connect.
+    allowDirectWebRtcUdp: value.allowDirectWebRtcUdp !== false,
     projectProfiles: value.projectProfiles !== false,
     allowLanAddresses: value.allowLanAddresses !== false,
     restoreTabs: value.restoreTabs !== false,

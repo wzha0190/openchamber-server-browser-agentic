@@ -58,7 +58,7 @@ The dock names each browser by its chat's title and project (`Deploy console · 
 { "allowDirectWebRtcUdp": true }
 ```
 
-Starts Chrome with `--webrtc-ip-handling-policy=default_public_interface_only` instead of `disable_non_proxied_udp`, so WebRTC consoles (JetKVM) can use UDP directly. That traffic bypasses the egress policy.
+On by default. Starts Chrome with `--webrtc-ip-handling-policy=default_public_and_private_interfaces` instead of `disable_non_proxied_udp`, so LAN WebRTC consoles (JetKVM) get a host candidate and can use UDP directly. (`default_public_interface_only` gathered no candidates on a LAN-only server.) That traffic bypasses the egress policy; set `false` to turn it off.
 
 Changed in `src/config.js`, `src/browser-runtime.js`, `src/chrome-process.js` and `src/project-profiles.js`.
 
