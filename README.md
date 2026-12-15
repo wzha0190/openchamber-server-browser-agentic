@@ -2,6 +2,24 @@
 
 An independent fork of [Server Browser](https://github.com/JosueGalRe/openchamber-server-browser), based on upstream `v0.14.0`. OpenChamber shows this build as **Server Browser Agentic (Fork)**. See [PATCHES.md](PATCHES.md) for the fork-specific behavior and configuration.
 
+## What this fork changes
+
+Upstream is built for short, supervised sessions. This fork keeps browser sessions open and reachable for agents that work on long-lived pages, such as server management consoles.
+
+| | Upstream | This fork |
+|---|---|---|
+| **Idle browsers** | Closed after 5 minutes | Kept open, and never evicted to make room for another chat (`idleMinutes: 0`) |
+| **Service** | Stopped after 10 unattended minutes | Kept running (`keepRunning`) |
+| **Sign-ins** | Temporary per chat; project profiles opt-in | Kept per project across restarts (`projectProfiles`) |
+| **Tabs after a restart** | Lost | Reopened for each chat (`restoreTabs`) |
+| **LAN addresses** | Blocked until listed | `10.x`, `172.16–31.x` and `192.168.x` allowed on every port (`allowLanAddresses`) |
+| **Allowlist edits** | Apply after an extension restart | Apply on the next page load |
+| **Viewer** | OpenChamber's shared surface | The extension's own viewer, so OpenChamber never locks the agent out |
+| **Agent control** | Waits for **Hand back to agent** | Same by default; with `"agentTakesControl": true` the agent acts while you hold the page |
+| **WebRTC consoles** | UDP through the proxy only | Optional direct UDP (`allowDirectWebRtcUdp`) |
+
+Every default can be turned off in `config.json`. Allowing LAN addresses means any page open in the browser can reach your LAN, so set `"allowLanAddresses": false` where that matters.
+
 A real Chrome that runs on your OpenChamber server, shared by you and your agents. The agent browses with OpenChamber's `openchamber_web` tool. You watch the same page in a panel, step in when it needs a person (a sign-in, a captcha, a tricky form), and hand it back. Cookies, sign-ins, and form values carry over. You can also open Chrome DevTools on the page.
 
 ![The Server Browser panel showing a page and Chrome DevTools side by side](docs/images/panel-devtools.png)
@@ -74,7 +92,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 | You see                                                                                       | What to do                                                                                                                                 |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | A page saying the address is blocked                                                          | Allow it in `config.json` as above, then restart the extension.                                                                            |
-| The agent says the user controls the browser                                                  | You took control by clicking in the page. Click **Hand back to agent**.                                                                    |
+| The agent says the user controls the browser                                                  | You took control by clicking in the page. Click **Hand back to agent**, or set `"agentTakesControl": true`.                                                                    |
 | The agent's `browser.tabs.open` or another `browser.*` tool fails with `browser.disconnected` | Those are OpenCode's own browser tools. Ask the agent to use `openchamber_web`.                                                            |
 | The panel asks you to open the chat's browser, and the toolbar is greyed out                  | This chat has no browser yet. Click **Open for this chat** or ask the agent to open a page.                                                |
 | "Chrome or Chromium was not found"                                                            | Add `"chromePath": "/path/to/chrome"` to `config.json`.                                                                                    |
