@@ -48,6 +48,10 @@ Changed in `src/config.js`, `src/main.js`, `src/browser-manager.js` and `package
 
 `allowLanAddresses` (default true) allows every private IPv4 LAN range on every port. Access grants are reread from `config.json` on each request (`src/live-grants.js`), so adding an address needs no reload. `restoreTabs` (default true) saves each chat's open tabs and reopens them when the service starts (`src/tab-restore.js`). Tests in `test/live-grants.test.js` and `test/tab-restore.test.js`.
 
+## Chat titles in the session picker
+
+The dock names each browser by its chat's title and project (`Deploy console · server-rack`) instead of the session ID. It reads titles through the `sessions` approval (`onProjects` and `onSessions`), so updating to `0.15.0-agentic.2` asks to approve it. Without the approval, or for a chat the host has not loaded, the picker falls back to the project and session ID. Changed in `src/frames/dock.tsx` and `package.json`, with a test in `src/frames/frames.test.tsx`.
+
 ## allowDirectWebRtcUdp
 
 ```json
