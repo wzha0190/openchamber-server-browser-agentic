@@ -93,7 +93,7 @@ HTTPS navigations to a blocked address end in Chrome's own `ERR_TUNNEL_CONNECTIO
 
 ## Browser lifetime and count
 
-A chat's browser stays open while idle by default, and at most four chats have one at a time. To enable idle cleanup, or to allow more chats, set:
+A chat's browser stays open while idle by default, and any number of chats can have one. To enable idle cleanup, or to cap the number of browsers, set:
 
 ```json
 {
@@ -103,7 +103,7 @@ A chat's browser stays open while idle by default, and at most four chats have o
 ```
 
 - `idleMinutes` defaults to `0`: no idle expiry and no automatic eviction at the scope limit. A whole number from 1 to 1440 enables idle expiry and allows the oldest idle browser to be evicted at the limit. The extension declares `service.keepRunning`, so the host also leaves the service running while unattended.
-- `maxScopes` is a whole number from 1 to 16 and defaults to four. Even with a shared Chrome per project, open tabs consume memory. With `idleMinutes: 0`, close a browser to free a slot.
+- `maxScopes` defaults to `0`, no limit. A whole number from 1 to 64 caps the number of chat browsers. With project profiles a project's chats share one Chrome, but every open tab still uses memory. With a cap and `idleMinutes: 0`, close a browser to free a slot.
 
 ## Agent control
 

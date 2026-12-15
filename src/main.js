@@ -80,7 +80,7 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
       ...(marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {}),
       idleMs: config.idleMinutes * 60_000,
       agentTakesControl: config.agentTakesControl,
-      ...(config.maxScopes ? { maxScopes: config.maxScopes } : {}),
+      maxScopes: config.maxScopes || Number.POSITIVE_INFINITY,
     });
   const service = createService({
     runtime: browserRuntime,

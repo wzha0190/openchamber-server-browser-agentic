@@ -38,7 +38,7 @@ export const createBrowserManager = ({
 }) => {
   if (typeof createRuntime !== "function")
     throw new Error("createBrowserManager requires a runtime factory");
-  if (!Number.isInteger(maxScopes) || maxScopes < 1)
+  if ((!Number.isInteger(maxScopes) && maxScopes !== Number.POSITIVE_INFINITY) || maxScopes < 1)
     throw new Error("maxScopes must be a positive integer");
 
   const scopes = new Map();

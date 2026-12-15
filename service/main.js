@@ -1818,7 +1818,7 @@ var requireNoDialog = (entry, error = new PhraseError("error.dialogOpen")) => {
 };
 var createBrowserManager = ({ createRuntime, maxScopes = DEFAULT_MAX_SCOPES, idleMs = DEFAULT_IDLE_MS, agentTakesControl = false, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, onSessionsChanged = () => {} }) => {
 	if (typeof createRuntime !== "function") throw new Error("createBrowserManager requires a runtime factory");
-	if (!Number.isInteger(maxScopes) || maxScopes < 1) throw new Error("maxScopes must be a positive integer");
+	if (!Number.isInteger(maxScopes) && maxScopes !== Number.POSITIVE_INFINITY || maxScopes < 1) throw new Error("maxScopes must be a positive integer");
 	const scopes = /* @__PURE__ */ new Map();
 	let selectedScopeId = null;
 	let controller = "none";
@@ -8460,7 +8460,7 @@ var parseAllowedDomain = (value, index) => {
 	});
 };
 var MAX_IDLE_MINUTES = 1440;
-var MAX_SCOPES = 16;
+var MAX_SCOPES = 64;
 var parseBound = (value, label, max) => {
 	if (value === void 0) return null;
 	if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`${label} must be a whole number from 1 to ${max}`);
@@ -8482,7 +8482,7 @@ var parseConfig = (value) => {
 	const idleMinutes = value.idleMinutes === void 0 || value.idleMinutes === 0 ? 0 : parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
 	if (value.agentTakesControl !== void 0 && typeof value.agentTakesControl !== "boolean") throw new Error("config.agentTakesControl must be true or false");
 	if (value.allowDirectWebRtcUdp !== void 0 && typeof value.allowDirectWebRtcUdp !== "boolean") throw new Error("config.allowDirectWebRtcUdp must be true or false");
-	const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
+	const maxScopes = value.maxScopes === void 0 || value.maxScopes === 0 ? 0 : parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
 	const allowedOrigins = (value.allowedOrigins ?? []).map(parseAllowedOrigin);
 	if (value.basicAuth !== void 0 && !Array.isArray(value.basicAuth)) throw new Error("config.basicAuth must be an array");
 	if (value.basicAuthHandover !== void 0 && typeof value.basicAuthHandover !== "boolean") throw new Error("config.basicAuthHandover must be true or false");
@@ -11390,7 +11390,7 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 		...marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {},
 		idleMs: config.idleMinutes * 6e4,
 		agentTakesControl: config.agentTakesControl,
-		...config.maxScopes ? { maxScopes: config.maxScopes } : {}
+		maxScopes: config.maxScopes || Number.POSITIVE_INFINITY
 	});
 	const service = createService({
 		runtime: browserRuntime,

@@ -8,6 +8,7 @@ Upstream is built for short, supervised sessions. This fork keeps browser sessio
 
 | | Upstream | This fork |
 |---|---|---|
+| **Browser limit** | 4 chats | No limit (`maxScopes`) |
 | **Idle browsers** | Closed after 5 minutes | Kept open, and never evicted to make room for another chat (`idleMinutes: 0`) |
 | **Service** | Stopped after 10 unattended minutes | Kept running (`keepRunning`) |
 | **Sign-ins** | Temporary per chat; project profiles opt-in | Kept per project across restarts (`projectProfiles`) |
@@ -104,7 +105,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 ## Good to know
 
 - **Sign-ins persist by default.** [Project profiles](docs/configuration.md#keeping-sign-ins-per-project) retain cookie-based sign-ins across extension restarts and share them among chats in the same project. Each chat's open tabs are saved and reopened when the extension or OpenChamber restarts (`"restoreTabs": false` turns it off); live connections such as a KVM stream reconnect when the page reloads.
-- **Idle browsers stay open by default.** Up to four chats can have a browser at once. At that limit close an existing browser before opening another, or change `maxScopes` in `config.json`. Set a positive `idleMinutes` to allow automatic cleanup again.
+- **Idle browsers stay open by default.** Any number of chats can have a browser at once; set `maxScopes` in `config.json` to cap it. Set a positive `idleMinutes` to allow automatic cleanup again.
 - **The browser runs on the server.** So `localhost` means the server, not your laptop.
 - **Everyone with the panel sees the same browser.** It is not a privacy barrier between people sharing one OpenChamber.
 - **Sites see regular Chrome.** That is what lets Google sign-in work, and it also means sites cannot tell that an agent may be driving.

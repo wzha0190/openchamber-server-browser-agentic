@@ -1143,3 +1143,17 @@ test("keeps the same browser after hours idle when idleMs is zero", async () => 
   await manager.perform("browser.snapshot", {}, undefined, next);
   await manager.close();
 });
+
+test("opens any number of chat browsers when the limit is infinite", async () => {
+  const { factory } = createRuntimeFactory();
+  const manager = createBrowserManager({
+    createRuntime: factory,
+    idleMs: 0,
+    maxScopes: Number.POSITIVE_INFINITY,
+  });
+  for (let index = 0; index < 20; index += 1) {
+    await manager.perform("browser.snapshot", {}, undefined, context("/repo", `ses_${index}`));
+  }
+  assert.equal(manager.state().scopes.length, 20);
+  await manager.close();
+});

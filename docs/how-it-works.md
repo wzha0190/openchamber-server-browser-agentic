@@ -44,7 +44,7 @@ The provider implements `browser.open`, `snapshot`, `click`, `type`, `select`, `
 
 Each authoritative `{ directory, sessionId }` pair gets its own Chrome process and temporary profile, with its own cookies, storage, form state, and history, unless [project profiles](#project-profiles) are on. Calls missing either field fail closed instead of reusing another chat's browser.
 
-- **At most four scopes,** or `maxScopes` from [Configuration](configuration.md). At the limit, close an existing browser before opening another. If you set a positive idle timeout, the scope unused for longest can make room once it has been idle for a minute.
+- **No scope limit by default.** With `maxScopes` from [Configuration](configuration.md), close an existing browser before opening another at the limit. If you set a positive idle timeout, the scope unused for longest can make room once it has been idle for a minute.
 - **Idle expiry.** With the default `idleMinutes: 0`, scopes do not expire. A positive timeout counts time without agent actions, dock commands, input, or a viewer showing the browser.
 - **Archived and deleted chats.** Archiving or deleting a chat closes its browser at once. OpenChamber sends only those two events, with no chat content.
 - **Crashes.** If Chrome exits unexpectedly, the dock says so and the chat's next action starts a new browser.
@@ -60,7 +60,7 @@ With `projectProfiles` on ([Configuration](configuration.md#keeping-sign-ins-per
 
 - **Tabs stay per chat.** A chat's browser holds the tabs it opened and the pages those tabs open. Cookies, site storage, and sign-ins belong to the project. A page opened by no tab, as an extension or a site's service worker can open one, belongs to no chat and stays until Chrome stops, and so does a tab a chat could not close because its connection to Chrome had dropped.
 - **Worktrees.** A Git worktree's chats share its main checkout's profile.
-- **Lifetime.** Idle expiry, Close, archiving, or deleting a chat closes that chat's tabs. Chrome stops with the project's last chat, after writing its profile, and the next chat starts it again on the same profile. The limit of four still counts chats.
+- **Lifetime.** Idle expiry, Close, archiving, or deleting a chat closes that chat's tabs. Chrome stops with the project's last chat, after writing its profile, and the next chat starts it again on the same profile. A `maxScopes` limit counts chats.
 - **Session cookies** come back when Chrome starts again, as in a browser that restores its last session. Its tabs do not.
 - **Crashes** end the browser of every chat in the project.
 - **Stopping** the service lets each project's Chrome exit normally, so it writes its cookies first. On Windows, where OpenChamber's stop ends the service and Chrome at once, cookies from the last 30 seconds or so can be lost.

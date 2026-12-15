@@ -97,7 +97,7 @@ const parseAllowedDomain = (value, index) => {
 // Upper bound when automatic expiry is enabled.
 const MAX_IDLE_MINUTES = 24 * 60;
 // Each scope is a whole Chrome process.
-const MAX_SCOPES = 16;
+const MAX_SCOPES = 64;
 
 const parseBound = (value, label, max) => {
   if (value === undefined) return null;
@@ -159,7 +159,11 @@ export const parseConfig = (value) => {
   if (value.allowDirectWebRtcUdp !== undefined && typeof value.allowDirectWebRtcUdp !== "boolean") {
     throw new Error("config.allowDirectWebRtcUdp must be true or false");
   }
-  const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
+  // Agentic fork: no browser limit by default; 0 says the same explicitly.
+  const maxScopes =
+    value.maxScopes === undefined || value.maxScopes === 0
+      ? 0
+      : parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
   const allowedOrigins = (value.allowedOrigins ?? []).map(parseAllowedOrigin);
   if (value.basicAuth !== undefined && !Array.isArray(value.basicAuth)) {
     throw new Error("config.basicAuth must be an array");

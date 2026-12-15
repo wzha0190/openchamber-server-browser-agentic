@@ -21,7 +21,7 @@ test("defaults to no private origin grants", () => {
     restoreTabs: true,
     extensions: [],
     idleMinutes: 0,
-    maxScopes: null,
+    maxScopes: 0,
   });
   assert.deepEqual(originGrants(config.allowedOrigins), []);
 });
@@ -40,10 +40,11 @@ test("accepts an idle limit and a browser count within their bounds", () => {
       /config\.idleMinutes must be a whole number from 1 to 1440/,
     );
   }
-  for (const maxScopes of [0, 17, 2.5, null]) {
+  assert.equal(parseConfig({ maxScopes: 0 }).maxScopes, 0);
+  for (const maxScopes of [-1, 65, 2.5, null]) {
     assert.throws(
       () => parseConfig({ maxScopes }),
-      /config\.maxScopes must be a whole number from 1 to 16/,
+      /config\.maxScopes must be a whole number from 1 to 64/,
     );
   }
 });
